@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>QRClass bản 4 mềm nhưng chính xác</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: {{c.bg}}; font-family: 'Bricolage Grotesque', system-ui, sans-serif; color: {{c.ink}}; box-sizing: border-box; transition: background-color 300ms ease">
+
+<sc-if value="{{notScan}}" hint-placeholder-val="{{true}}">
+<header style="padding: 54px 20px 0; display: flex; align-items: center; justify-content: space-between">
+<div style="display: flex; align-items: center; gap: 9px">
+<span aria-hidden="true" style="display: grid; grid-template-columns: repeat(2, 8px); gap: 2px">
+<span style="width: 8px; height: 8px; border-radius: 2.5px; background: {{c.ink}}"></span><span style="width: 8px; height: 8px; border-radius: 2.5px; background: {{c.ink}}"></span>
+<span style="width: 8px; height: 8px; border-radius: 2.5px; background: {{c.ink}}"></span><span style="width: 8px; height: 8px; border-radius: 2.5px; background: #FF5A1F"></span>
+</span>
+<span style="font-size: 19px; font-weight: 700; letter-spacing: -0.03em">qrclass</span>
+</div>
+<button aria-label="Thông báo" style="width: 42px; height: 42px; border-radius: 21px; border: 0; background: {{c.surface}}; color: {{c.ink}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>
+</button>
+</header>
+</sc-if>
+
+<sc-if value="{{isHome}}" hint-placeholder-val="{{true}}">
+<main style="padding: 0 20px">
+<div style="margin-top: 18px; display: flex; justify-content: space-between">
+<sc-for list="{{days}}" as="d" hint-placeholder-count="7">
+<button onClick="{{d.pick}}" style="width: 44px; height: 64px; border: 0; border-radius: 22px; background: {{d.bg}}; color: {{d.fg}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; font-family: inherit; transition: background-color 220ms ease, color 220ms ease">
+<span style="font-size: 12px; font-weight: 500; opacity: 0.8">{{d.dow}}</span>
+<span style="font-size: 18px; font-weight: 700; letter-spacing: -0.02em">{{d.num}}</span>
+</button>
+</sc-for>
+</div>
+
+<div style="margin-top: 24px; display: flex; align-items: center; gap: 8px">
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #FF5A1F"></span>
+<span style="font-size: 14px; font-weight: 600">Đang diễn ra</span>
+</div>
+
+<section style="margin-top: 10px; background: #FF5A1F; color: #1A0E08; border-radius: 28px; padding: 20px; display: flex; flex-direction: column">
+<h1 style="margin: 0; font-size: 21px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em">Lập trình trên thiết bị di động</h1>
+<span style="margin-top: 4px; font-size: 14px; font-weight: 500">Phòng [PHÒNG] · 09:30 – 11:45</span>
+<div style="margin-top: 14px; display: flex; align-items: flex-end; justify-content: space-between">
+<div style="display: flex; flex-direction: column">
+<span style="font-size: 60px; line-height: 0.9; font-weight: 800; letter-spacing: -0.05em; font-variant-numeric: tabular-nums">14:52</span>
+<span style="margin-top: 6px; font-size: 13px; font-weight: 500">còn mở điểm danh</span>
+</div>
+<svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Đã trôi qua khoảng 70% thời gian mở điểm danh"><circle cx="32" cy="32" r="26" fill="none" stroke="rgba(26,14,8,0.16)" stroke-width="6"/><circle cx="32" cy="32" r="26" fill="none" stroke="#1A0E08" stroke-width="6" stroke-linecap="round" stroke-dasharray="163.4" stroke-dashoffset="49" transform="rotate(-90 32 32)"/></svg>
+</div>
+<button onClick="{{scan.pick}}" style="margin-top: 18px; height: 54px; border: 0; border-radius: 18px; background: #1A0E08; color: #FFF4EE; font-family: inherit; font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8V6a2.5 2.5 0 0 1 2.5-2.5h2M16 3.5h2A2.5 2.5 0 0 1 20.5 6v2M20.5 16v2a2.5 2.5 0 0 1-2.5 2.5h-2M8 20.5H6A2.5 2.5 0 0 1 3.5 18v-2"/><rect x="9" y="9" width="6" height="6" rx="1.5" fill="currentColor" stroke="none"/></svg>
+Quét mã của lớp
+</button>
+</section>
+
+<div style="margin-top: 24px; font-size: 14px; font-weight: 600; color: {{c.muted}}">Còn lại hôm nay</div>
+
+<div style="margin-top: 10px; background: {{c.surface}}; border-radius: 20px; padding: 14px 16px; display: flex; align-items: center; gap: 14px">
+<div style="width: 40px; height: 40px; border-radius: 14px; background: {{c.ink}}; color: {{c.bg}}; display: flex; align-items: center; justify-content: center">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+</div>
+<div style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 16px; font-weight: 600; letter-spacing: -0.01em">Lập trình mạng máy tính</span>
+<span style="font-size: 13px; color: {{c.muted}}">Có mặt lúc <span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-weight: 500">06:58:41</span></span>
+</div>
+<span style="font-size: 14px; font-weight: 600; color: {{c.muted}}">07:00</span>
+</div>
+
+<div style="margin-top: 8px; background: {{c.surface}}; border-radius: 20px; padding: 14px 16px; display: flex; align-items: center; gap: 14px">
+<div style="width: 40px; height: 40px; border-radius: 14px; background: {{c.chip}}; color: {{c.muted}}; display: flex; align-items: center; justify-content: center">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+</div>
+<div style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 16px; font-weight: 600; letter-spacing: -0.01em">Quản lý dự án CNTT</span>
+<span style="font-size: 13px; color: {{c.muted}}">Chưa mở điểm danh</span>
+</div>
+<span style="font-size: 14px; font-weight: 600; color: {{c.muted}}">13:00</span>
+</div>
+</main>
+</sc-if>
+
+<sc-if value="{{isScan}}" hint-placeholder-val="{{false}}">
+<main style="padding: 58px 20px 0; display: flex; flex-direction: column; align-items: center">
+<span style="align-self: flex-start; font-size: 14px; color: #9AA1AD">Lập trình trên thiết bị di động</span>
+<h2 style="align-self: flex-start; margin: 2px 0 0; font-size: 30px; font-weight: 700; letter-spacing: -0.03em; color: #F2F4F7">Quét mã của lớp</h2>
+<div style="margin-top: 22px; position: relative; width: 310px; height: 310px; border-radius: 36px; background: #1A1D23; display: flex; align-items: center; justify-content: center">
+<span aria-hidden="true" style="position: absolute; left: 22px; top: 22px; width: 34px; height: 34px; border-left: 3px solid #F2F4F7; border-top: 3px solid #F2F4F7; border-top-left-radius: 14px"></span>
+<span aria-hidden="true" style="position: absolute; right: 22px; top: 22px; width: 34px; height: 34px; border-right: 3px solid #F2F4F7; border-top: 3px solid #F2F4F7; border-top-right-radius: 14px"></span>
+<span aria-hidden="true" style="position: absolute; left: 22px; bottom: 22px; width: 34px; height: 34px; border-left: 3px solid #F2F4F7; border-bottom: 3px solid #F2F4F7; border-bottom-left-radius: 14px"></span>
+<span aria-hidden="true" style="position: absolute; right: 22px; bottom: 22px; width: 34px; height: 34px; border-right: 3px solid #F2F4F7; border-bottom: 3px solid #F2F4F7; border-bottom-right-radius: 14px"></span>
+<div role="img" aria-label="{{gridLabel}}" style="display: grid; grid-template-columns: repeat(7, 26px); gap: 5px">
+<sc-for list="{{cells}}" as="m" hint-placeholder-count="49">
+<span style="width: 26px; height: 26px; border-radius: 8px; background: {{m.bg}}; opacity: {{m.op}}; transform: scale({{m.sc}}); transition: transform 480ms cubic-bezier(.34,1.56,.64,1) {{m.delay}}ms, background-color 260ms ease {{m.delay}}ms, opacity 260ms ease {{m.delay}}ms"></span>
+</sc-for>
+</div>
+</div>
+
+<sc-if value="{{idle}}" hint-placeholder-val="{{true}}">
+<div style="margin-top: 22px; width: 100%; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-size: 15px; line-height: 1.5; color: #9AA1AD; text-align: center">Hướng camera vào mã QR trên màn chiếu.<br>Mã đổi mỗi 60 giây.</p>
+<button onClick="{{simulate}}" style="height: 52px; border: 1.5px solid #3A3F48; border-radius: 18px; background: transparent; color: #F2F4F7; font-family: inherit; font-size: 15px; font-weight: 600; cursor: pointer">Mô phỏng quét thành công</button>
+</div>
+</sc-if>
+
+<sc-if value="{{done}}" hint-placeholder-val="{{false}}">
+<div style="margin-top: 22px; width: 100%; background: #1A1D23; border-radius: 24px; padding: 18px 20px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #F2F4F7">Đã có mặt</span>
+<span style="font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; font-weight: 500; color: #9AA1AD">09:31:06 · 07/12/2026</span>
+</div>
+<button onClick="{{reset}}" style="height: 44px; padding: 0 16px; border: 0; border-radius: 14px; background: #2A2E36; color: #F2F4F7; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Xem lại</button>
+</div>
+</sc-if>
+</main>
+</sc-if>
+
+<sc-if value="{{isOther}}" hint-placeholder-val="{{false}}">
+<main style="padding: 30px 20px 0">
+<h2 style="margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.03em">{{title}}</h2>
+<p style="margin: 8px 0 0; font-size: 15px; color: {{c.muted}}">Màn này chưa thiết kế. Thử bấm nút quét màu cam.</p>
+</main>
+</sc-if>
+
+<nav aria-label="Menu chính" style="position: absolute; left: 18px; right: 18px; bottom: 24px; height: 70px; border-radius: 35px; background: {{c.nav}}; backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border: 1px solid {{c.navLine}}; box-shadow: 0 10px 30px {{c.navShadow}}; display: flex; align-items: center; justify-content: space-around; padding: 0 6px; box-sizing: border-box; transition: background-color 300ms ease">
+
+<button onClick="{{home.pick}}" aria-label="Trang chủ" style="width: 54px; height: 54px; border: 0; background: transparent; color: {{c.ink}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 0">
+<sc-if value="{{home.on}}" hint-placeholder-val="{{true}}">
+<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10.2 11 4.1a1.6 1.6 0 0 1 2 0l7.5 6.1c.3.3.5.7.5 1.1V19a1.5 1.5 0 0 1-1.5 1.5H15v-5.5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5.5H4.5A1.5 1.5 0 0 1 3 19v-7.7c0-.4.2-.8.5-1.1Z" fill="currentColor"/></svg>
+</sc-if>
+<sc-if value="{{home.off}}" hint-placeholder-val="{{false}}">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.6 11.1 4.9a1.4 1.4 0 0 1 1.8 0L20 10.6V19a1.2 1.2 0 0 1-1.2 1.2H15v-5.4H9v5.4H5.2A1.2 1.2 0 0 1 4 19z"/></svg>
+</sc-if>
+<span style="width: 5px; height: 5px; border-radius: 1.5px; background: {{c.ink}}; transform: scale({{home.dot}}); transition: transform 380ms cubic-bezier(.34,1.8,.64,1)"></span>
+</button>
+
+<button onClick="{{cal.pick}}" aria-label="Lịch học" style="width: 54px; height: 54px; border: 0; background: transparent; color: {{c.ink}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 0">
+<sc-if value="{{cal.on}}" hint-placeholder-val="{{false}}">
+<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5a1 1 0 0 1 2 0V5h6V3.5a1 1 0 1 1 2 0V5h1a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h1z" fill="currentColor"/><rect x="7" y="11" width="4" height="4" rx="1.3" fill="{{c.navSolid}}"/></svg>
+</sc-if>
+<sc-if value="{{cal.off}}" hint-placeholder-val="{{true}}">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.8" y="5.5" width="16.4" height="15" rx="3"/><path d="M8 3.5v3.5M16 3.5v3.5M3.8 10h16.4"/><rect x="7.5" y="13" width="3" height="3" rx="1" fill="currentColor" stroke="none"/></svg>
+</sc-if>
+<span style="width: 5px; height: 5px; border-radius: 1.5px; background: {{c.ink}}; transform: scale({{cal.dot}}); transition: transform 380ms cubic-bezier(.34,1.8,.64,1)"></span>
+</button>
+
+<button onClick="{{scan.pick}}" aria-label="Quét QR" style="width: 64px; height: 64px; margin-top: -30px; border-radius: 24px; border: 4px solid {{c.bg}}; background: #FF5A1F; color: #1A0E08; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; box-shadow: 0 12px 24px rgba(255,90,31,0.38); transform: scale({{scanScale}}); transition: transform 320ms cubic-bezier(.34,1.56,.64,1), border-color 300ms ease">
+<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8V6a2.5 2.5 0 0 1 2.5-2.5h2M16 3.5h2A2.5 2.5 0 0 1 20.5 6v2M20.5 16v2a2.5 2.5 0 0 1-2.5 2.5h-2M8 20.5H6A2.5 2.5 0 0 1 3.5 18v-2"/><rect x="9" y="9" width="6" height="6" rx="1.8" fill="currentColor" stroke="none"/></svg>
+</button>
+
+<button onClick="{{noti.pick}}" aria-label="Đơn xin nghỉ" style="width: 54px; height: 54px; border: 0; background: transparent; color: {{c.ink}}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 0">
+<sc-if value="{{noti.on}}" hint-placeholder-val="{{false}}">
+<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2.5h6.6c.5 0 1 .2 1.4.6l4.4 4.4c.4.4.6.9.6 1.4V18.5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-13a3 3 0 0 1 3-3Z" fill="currentColor"/><path d="M8.5 12.5h7M8.5 16.5h4.5" stroke="{{c.navSolid}}" stroke-width="1.9" stroke-linecap="round"/></svg>
+</sc-if>
+<sc-if value="{{noti.off}}" hint-placeholder-val="{{true}}">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.2 3.3h6.3l5.7 5.7v9.5a2.2 2.2 0 0 1-2.2 2.2H7.2A2.2 2.2 0 0 1 5 18.5v-13a2.2 2.2 0 0 1 2.2-2.2Z"/><path d="M13.3 3.5V9h5.5M8.8 13h6.4M8.8 16.6h4"/></svg>
+</sc-if>
+<span style="width: 5px; height: 5px; border-radius: 1.5px; background: {{c.ink}}; transform: scale({{noti.dot}}); transition: transform 380ms cubic-bezier(.34,1.8,.64,1)"></span>
+</button>
+
+<button onClick="{{me.pick}}" aria-label="Cá nhân và cài đặt" style="width: 54px; height: 54px; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 0">
+<span style="width: 26px; height: 26px; box-sizing: border-box; border-radius: 13px; background: {{c.chip}}; border: {{meBorder}}; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: {{c.ink}}; transition: border-color 200ms ease">QT</span>
+<span style="width: 5px; height: 5px; border-radius: 1.5px; background: {{c.ink}}; transform: scale({{me.dot}}); transition: transform 380ms cubic-bezier(.34,1.8,.64,1)"></span>
+</button>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { active: 'home', done: false, day: 0 };
+  }
+  renderVals() {
+    var self = this;
+    var a = this.state.active;
+    var done = this.state.done;
+    var dark = (this.props.dark ?? false) || a === 'scan';
+    var c = dark
+      ? { bg: '#0E1013', surface: '#181B20', ink: '#F2F4F7', muted: '#9AA1AD', chip: '#262A31', nav: 'rgba(28,31,37,0.82)', navLine: 'rgba(255,255,255,0.08)', navShadow: 'rgba(0,0,0,0.45)', navSolid: '#1C1F25' }
+      : { bg: '#F2F4F7', surface: '#FFFFFF', ink: '#14161A', muted: '#5B6270', chip: '#E6E9EF', nav: 'rgba(255,255,255,0.80)', navLine: 'rgba(20,22,26,0.06)', navShadow: 'rgba(20,22,26,0.10)', navSolid: '#FFFFFF' };
+    function mk(id) {
+      var on = a === id;
+      return { on: on, off: !on, dot: on ? '1' : '0', pick: function () { self.setState({ active: id, done: false }); } };
+    }
+    var dows = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+    var days = dows.map(function (d, i) {
+      var on = self.state.day === i;
+      return { dow: d, num: String(7 + i).padStart(2, '0'), bg: on ? c.ink : 'transparent', fg: on ? c.bg : c.ink, pick: function () { self.setState({ day: i }); } };
+    });
+    var rows = ['1110101', '1010011', '1110110', '0101101', '1101011', '0011100', '1011011'];
+    var tick = { '0,3': 1, '1,4': 1, '2,5': 1, '3,4': 1, '4,3': 1, '5,2': 1, '6,1': 1 };
+    var cells = [];
+    for (var r = 0; r < 7; r++) {
+      for (var k = 0; k < 7; k++) {
+        var isTick = tick[k + ',' + r] === 1;
+        var bit = rows[r].charAt(k) === '1';
+        if (!done) cells.push({ bg: '#F2F4F7', op: bit ? '1' : '0', sc: bit ? '1' : '0.4', delay: 0 });
+        else if (isTick) cells.push({ bg: '#FF5A1F', op: '1', sc: '1', delay: 220 + k * 50 });
+        else cells.push({ bg: '#F2F4F7', op: '0', sc: '0', delay: (Math.abs(k - 3) + Math.abs(r - 3)) * 32 });
+      }
+    }
+    var titles = { home: 'Trang chủ', cal: 'Lịch học', scan: 'Quét QR', noti: 'Đơn xin nghỉ', me: 'Cá nhân' };
+    return {
+      c: c, days: days, cells: cells,
+      home: mk('home'), cal: mk('cal'), scan: mk('scan'), noti: mk('noti'), me: mk('me'),
+      isHome: a === 'home', isScan: a === 'scan', notScan: a !== 'scan',
+      isOther: a === 'cal' || a === 'noti' || a === 'me', title: titles[a],
+      scanScale: a === 'scan' ? '1.08' : '1',
+      meBorder: a === 'me' ? '2px solid ' + c.ink : '1.5px solid transparent',
+      gridLabel: done ? 'Dấu tích: điểm danh thành công' : 'Mã QR của lớp',
+      idle: !done, done: done,
+      simulate: function () { self.setState({ done: true }); },
+      reset: function () { self.setState({ done: false }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

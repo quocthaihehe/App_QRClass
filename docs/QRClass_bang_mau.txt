@@ -1,0 +1,43 @@
+QRCLASS - BẢNG MÀU THEME (chốt 07/12/2026)
+==========================================
+
+Quy tắc chung: nền trung tính, một màu nhấn duy nhất cho tiết đang diễn ra,
+nút QR và nút hành động chính. Không viết cứng mã màu trong widget, mọi màu
+lấy từ theme (ThemeExtension).
+
+------------------------------------------
+1. CAM GỐC (bản 4 trên canvas)
+------------------------------------------
+                    Sáng        Tối
+Nền                 #F2F4F7     #0E1013
+Card                #FFFFFF     #181B20
+Chữ chính           #14161A     #F2F4F7
+Chữ phụ             #5B6270     #9AA1AD
+Màu nhấn            #FF5A1F     #FF5A1F
+Chữ trên màu nhấn   #1A0E08     #1A0E08
+
+------------------------------------------
+2. NAVY VÀ VÀNG HUY HIỆU (navy đã chỉnh sáng hơn)
+------------------------------------------
+                    Sáng        Tối
+Nền                 #F1F3F7     #101A30
+Card                #FFFFFF     #141D31
+Chữ chính / navy    #1C2D52     #EEF1F7
+Chữ phụ             #56607A     #9AA3B8
+Màu nhấn            #E8A317     #E8A317
+Chữ trên màu nhấn   #1F1400     #1F1400
+
+------------------------------------------
+3. GIẤY THI VÀ MỰC XANH PHỔ
+------------------------------------------
+                    Sáng        Tối
+Nền                 #F6F4EF     #0F1220
+Card                #FFFFFF     #181C2D
+Chữ chính           #1B1A17     #F0F1F6
+Chữ phụ             #625E55     #9CA1B5
+Màu nhấn            #1F3A93     #6E8CF0
+Chữ trên màu nhấn   #FFFFFF     #0A1230
+
+------------------------------------------
+Font: Bricolage Grotesque (giao diện), JetBrains Mono (giờ điểm danh)
+Lựa chọn thêm: Material You (package dynamic_color, Android 12+)

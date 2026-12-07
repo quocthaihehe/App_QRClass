@@ -1,0 +1,46 @@
+QRCLASS - SPEC THIẾT KẾ BẢN 4 "MỀM NHƯNG CHÍNH XÁC" (chốt 07/12/2026)
+=====================================================================
+Mockup gốc: https://claude.ai/artifact/3E6DcsB8qZV4t2Ps3hQmFQ (artboard Soft, SoftDark)
+Mã nguồn mockup: docs/design/Soft.dc.html (mở bằng trình soạn thảo để tra số liệu)
+Bảng màu: docs/QRClass_bang_mau.txt (mặc định dùng bảng 1, cam gốc)
+Khung thiết kế: 390 x 844
+
+HÌNH KHỐI
+- Bo góc: nút ngày 22, card danh sách 20, card "Đang diễn ra" 28, khung quét 36,
+  ô icon 14, nút chính 18, thanh menu 35 (viên thuốc), ô QR 8
+- Không viền dày, không gradient. Chỉ thanh menu và nút QR có bóng.
+
+THANH MENU
+- Nổi: cách trái/phải 18, cách đáy 24, cao 70
+- Nền mờ: sáng rgba(255,255,255,0.80), tối rgba(28,31,37,0.82), blur 20, saturate 180%
+- Viền 1px: sáng rgba(20,22,26,0.06), tối rgba(255,255,255,0.08)
+- Bóng: 0 10 30, sáng rgba(20,22,26,0.10), tối rgba(0,0,0,0.45)
+- 5 tab, KHÔNG có chữ: Trang chủ, Lịch học, [nút QR], Đơn xin nghỉ, Cá nhân (avatar tròn 26 "QT")
+- Icon 24, nét 1.75, đầu nét bo tròn; tab đang chọn: icon đặc + chấm 5x5 bo 1.5 bên dưới
+- Nút QR: 64x64, bo 24, nền #FF5A1F, viền 4px màu nền app, nhô lên 30,
+  bóng 0 12 24 rgba(255,90,31,0.38); khi đang ở màn quét phóng 1.08
+
+CHỮ
+- Bricolage Grotesque: logo 19/700, tiêu đề card 21/700, số đếm ngược 60/800 (letter-spacing -0.05em),
+  tiêu đề màn 30-32/700, tên môn 16/600, chữ phụ 13-14
+- JetBrains Mono 500: giờ có mặt chính xác tới giây (06:58:41)
+
+TRANG CHỦ (từ trên xuống, lề 20)
+1. Header: logo 2x2 ô bo 2.5 (1 ô cam) + "qrclass"; nút chuông tròn 42
+2. Dải ngày T2-CN: nút 44x64, ngày chọn nền màu chữ chính, chữ màu nền
+3. "Đang diễn ra" + chấm cam 8
+4. Card cam: tên môn, phòng + giờ, số đếm ngược to, vòng tiến trình 64 (nét 6),
+   nút "Quét mã của lớp" cao 54 nền #1A0E08
+5. "Còn lại hôm nay": card trắng bo 20, ô icon 40 (đã có mặt: nền đậm + tick; chưa mở: nền xám + đồng hồ)
+
+MÀN QUÉT (luôn nền tối)
+- Khung 310x310 bo 36 nền #1A1D23, 4 góc ngoặc 34 nét 3 bo 14
+- Lưới 7x7 ô 26 bo 8 cách 5
+- Thành công: ô ngoài dấu tick thu về 0 từ tâm ra (trễ 32ms mỗi bước khoảng cách),
+  7 ô dấu tick đổi sang cam (trễ 220 + cột x 50ms), sau đó hiện card "Đã có mặt" + giờ mono
+
+CHUYỂN ĐỘNG
+- Spring chính: cubic-bezier(.34,1.56,.64,1)  -> Flutter: Cubic(0.34, 1.56, 0.64, 1)
+- Chấm tab: cubic-bezier(.34,1.8,.64,1), 380ms
+- Ô QR: 480ms; màu 260ms; đổi theme 300ms
+- Trong app thêm: rung nhẹ khi bấm, thanh menu ẩn khi cuộn xuống / hiện khi cuộn lên

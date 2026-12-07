@@ -1,0 +1,34 @@
+enum UserRole { student, lecturer }
+
+class AppUser {
+  const AppUser({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.code,
+    required this.role,
+    required this.department,
+  });
+
+  final String id;
+  final String name;
+  final String email;
+  final String code;
+  final UserRole role;
+  final String department;
+
+  bool get isStudent => role == UserRole.student;
+
+  /// Hai chữ cái đầu của hai từ cuối, ví dụ "Quốc Thái" -> "QT".
+  String get initials {
+    final parts = name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return (parts[parts.length - 2][0] + parts.last[0]).toUpperCase();
+  }
+
+  String get firstName {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    return parts.isEmpty ? name : parts.last;
+  }
+}
