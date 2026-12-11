@@ -4,6 +4,7 @@ import '../models/app_user.dart';
 import '../models/attendance_record.dart';
 import '../models/class_session.dart';
 import '../models/leave_request.dart';
+import '../models/surprise_check.dart';
 
 class AuthException implements Exception {
   const AuthException(this.message);
@@ -50,12 +51,39 @@ abstract class AttendanceRepository {
   });
   Future<List<AttendanceRecord>> forStudent(String studentId);
   Future<List<AttendanceRecord>> forSession(String sessionId);
-  Future<void> markManual({
+
+  /// Luồng cập nhật trực tiếp theo thời gian thực (WebSocket ở backend).
+  Stream<List<AttendanceRecord>> watchSession(String sessionId);
+
+  /// Chỉnh tay trạng thái điểm danh (có mặt / vắng / có phép) và ghi lại người sửa + thời điểm.
+  Future<AttendanceRecord> markManual({
     required ClassSession session,
     required AppUser student,
-    required bool present,
+    required AttendanceStatus status,
+    required AppUser editor,
   });
+
   Future<AppUser?> simulateRandomStudent(ClassSession session);
+}
+
+abstract class SurpriseCheckRepository {
+  Listenable get changes;
+  Future<SurpriseCheck> trigger({
+    required ClassSession session,
+    required AppUser lecturer,
+    int durationSeconds = SurpriseCheck.defaultDurationSeconds,
+  });
+  Future<SurpriseCheck?> latestForSession(String sessionId);
+  Future<SurpriseCheck?> byId(String id);
+  Future<SurpriseCheck?> activeForStudent(AppUser student, DateTime now);
+  Future<List<SurpriseCheck>> forLecturer(String lecturerId);
+  Future<SurpriseCheck> submitVerification({
+    required String checkId,
+    required AppUser student,
+    required bool faceMatched,
+  });
+  Stream<SurpriseCheck?> watchSessionCheck(String sessionId);
+  Future<SurpriseResponse?> simulateRandomVerification(String checkId);
 }
 
 abstract class LeaveRepository {

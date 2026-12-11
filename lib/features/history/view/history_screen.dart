@@ -108,13 +108,19 @@ class _HistoryView extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           StatusChip(
-                            label: r.status == AttendanceStatus.present ? 'Đúng giờ' : 'Đi trễ',
-                            tone: r.status == AttendanceStatus.present
-                                ? ChipTone.success
-                                : ChipTone.warning,
+                            label: r.status.label,
+                            tone: switch (r.status) {
+                              AttendanceStatus.present => ChipTone.success,
+                              AttendanceStatus.late => ChipTone.warning,
+                              AttendanceStatus.excused => ChipTone.accent,
+                              AttendanceStatus.absent => ChipTone.danger,
+                            },
                           ),
                           const SizedBox(height: 5),
-                          Text(hms(r.checkedAt), style: AppText.mono(12, c.muted)),
+                          Text(
+                            r.isEdited ? 'GV sửa · ${hms(r.editedAt!)}' : hms(r.checkedAt),
+                            style: AppText.mono(12, c.muted),
+                          ),
                         ],
                       ),
                     ],

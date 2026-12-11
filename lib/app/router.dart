@@ -15,6 +15,7 @@ import '../features/session_qr/view/attendees_screen.dart';
 import '../features/session_qr/view/session_qr_screen.dart';
 import '../features/shell/view/shell_screen.dart';
 import '../features/shell/view/user_gate.dart';
+import '../features/surprise/view/surprise_verify_screen.dart';
 
 GoRouter buildRouter(AuthViewModel auth) {
   final rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -82,8 +83,22 @@ GoRouter buildRouter(AuthViewModel auth) {
       GoRoute(
         path: '/session/:id/attendees',
         parentNavigatorKey: rootKey,
-        builder: (context, state) =>
-            AttendeesScreen(sessionId: state.pathParameters['id']!),
+        builder: (context, state) => UserGate(
+          builder: (_, u) => AttendeesScreen(
+            sessionId: state.pathParameters['id']!,
+            lecturer: u,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/surprise/:id',
+        parentNavigatorKey: rootKey,
+        builder: (context, state) => UserGate(
+          builder: (_, u) => SurpriseVerifyScreen(
+            checkId: state.pathParameters['id']!,
+            user: u,
+          ),
+        ),
       ),
     ],
   );

@@ -12,6 +12,7 @@ import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/countdown_ring.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nav_scroll_listener.dart';
+import '../../../core/widgets/toast.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/qr_token.dart';
 import '../../../data/repositories/repositories.dart';
@@ -29,6 +30,7 @@ class SessionQrScreen extends StatelessWidget {
         user: user,
         schedule: ctx.read<ScheduleRepository>(),
         attendance: ctx.read<AttendanceRepository>(),
+        surpriseChecks: ctx.read<SurpriseCheckRepository>(),
       ),
       child: const _SessionQrView(),
     );
@@ -65,7 +67,7 @@ class _SessionQrView extends StatelessWidget {
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: vm.sessions.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
                   itemBuilder: (context, i) {
                     final item = vm.sessions[i];
                     final on = item.id == s?.id;
@@ -113,7 +115,8 @@ class _SessionQrView extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Đã điểm danh', style: AppText.body(13, c.muted)),
+                          Text('Đã điểm danh (trực tiếp)',
+                              style: AppText.body(13, c.muted)),
                           const SizedBox(height: 2),
                           Text(
                             '${vm.attended}/${vm.rosterSize}',
@@ -131,7 +134,7 @@ class _SessionQrView extends StatelessWidget {
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
-                          'Xem danh sách',
+                          'Bảng trực tiếp',
                           style: AppText.body(14, c.accent, weight: FontWeight.w600),
                         ),
                       ),
@@ -139,6 +142,8 @@ class _SessionQrView extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 14),
+              _SurpriseQuickCard(vm: vm),
               if (vm.isOpen) ...[
                 const SizedBox(height: 14),
                 AppButton(
@@ -150,6 +155,116 @@ class _SessionQrView extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SurpriseQuickCard extends StatelessWidget {
+  const _SurpriseQuickCard({required this.vm});
+
+  final SessionQrViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final check = vm.surpriseCheck;
+    final active = vm.isSurpriseActive;
+    final verified = check?.responses.where((r) => r.faceMatched).length ?? 0;
+
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Điểm danh bất ngờ (60s)',
+                        style: AppText.display(16, c.text, weight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(
+                      check == null
+                          ? 'Gửi giữa giờ để sinh viên xác thực mặt trong 60 giây'
+                          : (active
+                              ? '$verified/${vm.rosterSize} sinh viên đã xác thực'
+                              : 'Đợt vừa rồi: $verified/${vm.rosterSize} đã xác thực'),
+                      style: AppText.body(13, c.muted),
+                    ),
+                  ],
+                ),
+              ),
+              if (active && check != null)
+                CountdownRing(
+                  progress: vm.surpriseSecondsLeft / check.durationSeconds,
+                  color: c.accent,
+                  track: c.line,
+                  size: 46,
+                  stroke: 5,
+                  child: Text(
+                    '${vm.surpriseSecondsLeft}',
+                    style: AppText.mono(12, c.text, weight: FontWeight.w700),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: active
+                      ? 'Đang đếm ngược (${vm.surpriseSecondsLeft}s)'
+                      : 'Gửi điểm danh bất ngờ',
+                  icon: Icons.bolt_rounded,
+                  kind: active ? AppButtonKind.secondary : AppButtonKind.primary,
+                  height: 44,
+                  onTap: active
+                      ? null
+                      : () async {
+                          await vm.triggerSurpriseCheck();
+                          if (context.mounted) {
+                            showToast(context,
+                                'Đã gửi yêu cầu xác thực khuôn mặt (60 giây)');
+                          }
+                        },
+                ),
+              ),
+              if (active) ...[
+                const SizedBox(width: 8),
+                Pressable(
+                  onTap: () async {
+                    final r = await vm.simulateSurpriseResponse();
+                    if (context.mounted) {
+                      showToast(
+                        context,
+                        r == null
+                            ? 'Cả lớp đã xác thực'
+                            : '${r.studentName} đã xác thực mặt',
+                      );
+                    }
+                  },
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: c.soft,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      '+1 SV',
+                      style: AppText.body(13, c.accent, weight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }

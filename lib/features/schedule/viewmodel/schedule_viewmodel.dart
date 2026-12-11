@@ -54,7 +54,10 @@ class ScheduleViewModel extends ChangeNotifier {
 
     Set<String> done = <String>{};
     if (user.role == UserRole.student) {
-      done = (await _attendance.forStudent(user.id)).map((e) => e.sessionId).toSet();
+      done = (await _attendance.forStudent(user.id))
+          .where((e) => e.isAttended)
+          .map((e) => e.sessionId)
+          .toSet();
     } else {
       roster = (await _attendance.roster()).length;
     }
@@ -68,7 +71,9 @@ class ScheduleViewModel extends ChangeNotifier {
         if (user.role == UserRole.student) {
           checked[s.id] = done.contains(s.id);
         } else {
-          cnt[s.id] = (await _attendance.forSession(s.id)).length;
+          cnt[s.id] = (await _attendance.forSession(s.id))
+              .where((r) => r.isAttended)
+              .length;
         }
       }
     }

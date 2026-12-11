@@ -1,4 +1,15 @@
-enum AttendanceStatus { present, late }
+enum AttendanceStatus { present, late, absent, excused }
+
+extension AttendanceStatusX on AttendanceStatus {
+  bool get isAttended => this == AttendanceStatus.present || this == AttendanceStatus.late;
+
+  String get label => switch (this) {
+        AttendanceStatus.present => 'Có mặt',
+        AttendanceStatus.late => 'Trễ',
+        AttendanceStatus.absent => 'Vắng',
+        AttendanceStatus.excused => 'Có phép',
+      };
+}
 
 class AttendanceRecord {
   const AttendanceRecord({
@@ -15,6 +26,9 @@ class AttendanceRecord {
     required this.manual,
     required this.lat,
     required this.lng,
+    this.editedById,
+    this.editedByName,
+    this.editedAt,
   });
 
   final String id;
@@ -30,6 +44,40 @@ class AttendanceRecord {
   final bool manual;
   final double lat;
   final double lng;
+  final String? editedById;
+  final String? editedByName;
+  final DateTime? editedAt;
+
+  bool get isAttended => status.isAttended;
+  bool get isEdited => editedByName != null && editedAt != null;
+
+  AttendanceRecord copyWith({
+    DateTime? checkedAt,
+    AttendanceStatus? status,
+    bool? manual,
+    String? editedById,
+    String? editedByName,
+    DateTime? editedAt,
+  }) {
+    return AttendanceRecord(
+      id: id,
+      sessionId: sessionId,
+      studentId: studentId,
+      studentName: studentName,
+      courseCode: courseCode,
+      courseName: courseName,
+      room: room,
+      sessionStart: sessionStart,
+      checkedAt: checkedAt ?? this.checkedAt,
+      status: status ?? this.status,
+      manual: manual ?? this.manual,
+      lat: lat,
+      lng: lng,
+      editedById: editedById ?? this.editedById,
+      editedByName: editedByName ?? this.editedByName,
+      editedAt: editedAt ?? this.editedAt,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -45,6 +93,9 @@ class AttendanceRecord {
         'manual': manual,
         'lat': lat,
         'lng': lng,
+        'editedById': editedById,
+        'editedByName': editedByName,
+        'editedAt': editedAt?.toIso8601String(),
       };
 
   factory AttendanceRecord.fromJson(Map<String, dynamic> j) => AttendanceRecord(
@@ -61,5 +112,8 @@ class AttendanceRecord {
         manual: j['manual'] as bool,
         lat: (j['lat'] as num).toDouble(),
         lng: (j['lng'] as num).toDouble(),
+        editedById: j['editedById'] as String?,
+        editedByName: j['editedByName'] as String?,
+        editedAt: j['editedAt'] == null ? null : DateTime.parse(j['editedAt'] as String),
       );
 }

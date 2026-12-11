@@ -26,6 +26,7 @@ class _QRClassAppState extends State<QRClassApp> {
   late final AuthRepository _authRepo = MockAuthRepository(widget.db);
   late final ScheduleRepository _scheduleRepo = MockScheduleRepository(widget.db);
   late final AttendanceRepository _attendanceRepo = MockAttendanceRepository(widget.db);
+  late final SurpriseCheckRepository _surpriseRepo = MockSurpriseCheckRepository(widget.db);
   late final LeaveRepository _leaveRepo = MockLeaveRepository(widget.db);
   late final FaceRepository _faceRepo = MockFaceRepository(widget.db);
   late final AuthViewModel _auth = AuthViewModel(_authRepo);
@@ -53,6 +54,7 @@ class _QRClassAppState extends State<QRClassApp> {
         Provider<AuthRepository>.value(value: _authRepo),
         Provider<ScheduleRepository>.value(value: _scheduleRepo),
         Provider<AttendanceRepository>.value(value: _attendanceRepo),
+        Provider<SurpriseCheckRepository>.value(value: _surpriseRepo),
         Provider<LeaveRepository>.value(value: _leaveRepo),
         Provider<FaceRepository>.value(value: _faceRepo),
       ],

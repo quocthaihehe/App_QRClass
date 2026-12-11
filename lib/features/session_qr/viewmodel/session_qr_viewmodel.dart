@@ -6,17 +6,21 @@ import '../../../core/utils/format.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/class_session.dart';
 import '../../../data/models/qr_token.dart';
+import '../../../data/models/surprise_check.dart';
 import '../../../data/repositories/repositories.dart';
 
-/// Màn QR của giảng viên: mở/đóng điểm danh và sinh mã đổi mỗi 60 giây.
+/// Màn QR của giảng viên: mở/đóng điểm danh, sinh mã đổi mỗi 60 giây và gửi điểm danh bất ngờ.
 class SessionQrViewModel extends ChangeNotifier {
   SessionQrViewModel({
     required this.user,
     required ScheduleRepository schedule,
     required AttendanceRepository attendance,
+    SurpriseCheckRepository? surpriseChecks,
   })  : _schedule = schedule,
-        _attendance = attendance {
+        _attendance = attendance,
+        _surpriseChecks = surpriseChecks {
     _attendance.changes.addListener(_refreshCounts);
+    _surpriseChecks?.changes.addListener(_refreshSurprise);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     load();
   }
@@ -24,6 +28,7 @@ class SessionQrViewModel extends ChangeNotifier {
   final AppUser user;
   final ScheduleRepository _schedule;
   final AttendanceRepository _attendance;
+  final SurpriseCheckRepository? _surpriseChecks;
   Timer? _timer;
   bool _disposed = false;
 
@@ -32,9 +37,11 @@ class SessionQrViewModel extends ChangeNotifier {
   bool isOpen = false;
   int attended = 0;
   int rosterSize = 0;
+  SurpriseCheck? surpriseCheck;
   bool loading = true;
   String token = '';
   int secondsLeft = 60;
+  int surpriseSecondsLeft = 0;
 
   Future<void> load() async {
     final now = DateTime.now();
@@ -48,7 +55,7 @@ class SessionQrViewModel extends ChangeNotifier {
     if (_disposed) return;
     sessions = list;
     selected = pick;
-    await _refreshCounts();
+    await Future.wait([_refreshCounts(), _refreshSurprise()]);
     loading = false;
     _tick();
   }
@@ -56,7 +63,7 @@ class SessionQrViewModel extends ChangeNotifier {
   Future<void> select(ClassSession s) async {
     selected = s;
     notifyListeners();
-    await _refreshCounts();
+    await Future.wait([_refreshCounts(), _refreshSurprise()]);
     _tick();
   }
 
@@ -64,6 +71,21 @@ class SessionQrViewModel extends ChangeNotifier {
     final s = selected;
     if (s == null) return;
     await _attendance.setOpen(s.id, !isOpen);
+  }
+
+  Future<void> triggerSurpriseCheck() async {
+    final s = selected;
+    final repo = _surpriseChecks;
+    if (s == null || repo == null) return;
+    surpriseCheck = await repo.trigger(session: s, lecturer: user);
+    _tick();
+  }
+
+  Future<SurpriseResponse?> simulateSurpriseResponse() async {
+    final c = surpriseCheck;
+    final repo = _surpriseChecks;
+    if (c == null || repo == null) return null;
+    return repo.simulateRandomVerification(c.id);
   }
 
   Future<void> _refreshCounts() async {
@@ -74,12 +96,28 @@ class SessionQrViewModel extends ChangeNotifier {
       return;
     }
     final open = await _attendance.isOpen(s.id);
-    final count = (await _attendance.forSession(s.id)).length;
+    final records = await _attendance.forSession(s.id);
+    final count = records.where((r) => r.isAttended).length;
     final roster = (await _attendance.roster()).length;
     if (_disposed) return;
     isOpen = open;
     attended = count;
     rosterSize = roster;
+    notifyListeners();
+  }
+
+  Future<void> _refreshSurprise() async {
+    final s = selected;
+    final repo = _surpriseChecks;
+    if (s == null || repo == null) {
+      surpriseCheck = null;
+      surpriseSecondsLeft = 0;
+      return;
+    }
+    final latest = await repo.latestForSession(s.id);
+    if (_disposed) return;
+    surpriseCheck = latest;
+    surpriseSecondsLeft = latest?.secondsLeft(DateTime.now()) ?? 0;
     notifyListeners();
   }
 
@@ -89,16 +127,20 @@ class SessionQrViewModel extends ChangeNotifier {
     secondsLeft = QrTokenService.secondsLeft(now);
     final s = selected;
     token = (s != null && isOpen) ? QrTokenService.issue(s.id, now) : '';
+    surpriseSecondsLeft = surpriseCheck?.secondsLeft(now) ?? 0;
     notifyListeners();
   }
 
   String get countdownText => mmss(Duration(seconds: secondsLeft));
+  bool get isSurpriseActive =>
+      surpriseCheck != null && surpriseCheck!.isActive(DateTime.now());
 
   @override
   void dispose() {
     _disposed = true;
     _timer?.cancel();
     _attendance.changes.removeListener(_refreshCounts);
+    _surpriseChecks?.changes.removeListener(_refreshSurprise);
     super.dispose();
   }
 }
