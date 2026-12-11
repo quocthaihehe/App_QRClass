@@ -613,14 +613,18 @@ class _StudentRowCard extends StatelessWidget {
                           color: surp != null && surp.faceMatched ? c.success : c.warning,
                         ),
                         const SizedBox(width: 4),
-                        Text(
-                          surp != null && surp.faceMatched
-                              ? 'Xác thực mặt · ${hms(surp.verifiedAt)}'
-                              : 'Chưa xác thực mặt',
-                          style: AppText.body(
-                            11,
-                            surp != null && surp.faceMatched ? c.success : c.warning,
-                            weight: FontWeight.w600,
+                        Expanded(
+                          child: Text(
+                            surp != null && surp.faceMatched
+                                ? 'Xác thực mặt · ${hms(surp.verifiedAt)}'
+                                : 'Chưa xác thực mặt',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.body(
+                              11,
+                              surp != null && surp.faceMatched ? c.success : c.warning,
+                              weight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],
