@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -28,7 +28,6 @@ class ScanScreen extends StatelessWidget {
         user: user,
         schedule: ctx.read<ScheduleRepository>(),
         attendance: ctx.read<AttendanceRepository>(),
-        face: ctx.read<FaceRepository>(),
       ),
       child: const _ScanView(),
     );
@@ -43,61 +42,73 @@ class _ScanView extends StatefulWidget {
 }
 
 class _ScanViewState extends State<_ScanView> {
-  bool _dialogOpen = false;
+  MobileScannerController? _scannerController;
 
-  void _askFace(ScanViewModel vm) {
-    if (_dialogOpen) return;
-    _dialogOpen = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final accent = context.colors.accent;
-      final choice = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: ScanColors.frame,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          title: Text(
-            'Chưa đăng ký khuôn mặt',
-            style: AppText.display(20, ScanColors.text),
-          ),
-          content: Text(
-            'Điểm danh cần xác thực khuôn mặt để tránh điểm danh hộ. Bạn có thể đăng ký ngay, hoặc bỏ qua bước này khi chạy thử.',
-            style: AppText.body(14, ScanColors.muted, height: 1.4),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text('Bỏ qua (thử)', style: AppText.body(14, ScanColors.muted)),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(
-                'Đăng ký ngay',
-                style: AppText.body(14, accent, weight: FontWeight.w700),
-              ),
-            ),
-          ],
+  @override
+  void dispose() {
+    _scannerController?.dispose();
+    super.dispose();
+  }
+
+  MobileScannerController _ensureController() {
+    return _scannerController ??= MobileScannerController(
+      detectionSpeed: DetectionSpeed.noDuplicates,
+      facing: CameraFacing.back,
+      formats: const [BarcodeFormat.qrCode],
+    );
+  }
+
+  Future<void> _openManualInput(BuildContext context, ScanViewModel vm) async {
+    final ctrl = TextEditingController();
+    final submitted = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ScanColors.frame,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text(
+          'Nhập mã QR thủ công',
+          style: AppText.display(20, ScanColors.text),
         ),
-      );
-      _dialogOpen = false;
-      if (choice == true) {
-        vm.reset();
-        if (mounted) context.push('/face');
-      } else if (choice == false) {
-        vm.simulateScan(skipFace: true);
-      } else {
-        vm.reset();
-      }
-    });
+        content: TextField(
+          controller: ctrl,
+          style: AppText.mono(13, ScanColors.text),
+          decoration: InputDecoration(
+            hintText: 'Dán chuỗi QRC1|...',
+            hintStyle: AppText.body(13, ScanColors.muted),
+            filled: true,
+            fillColor: ScanColors.bg,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text('Hủy', style: AppText.body(14, ScanColors.muted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: Text(
+              'Gửi điểm danh',
+              style: AppText.body(14, context.colors.accent, weight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (submitted != null && submitted.trim().isNotEmpty) {
+      await vm.submitToken(submitted);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<ScanViewModel>();
     final c = context.colors;
-    if (vm.phase == ScanPhase.needFace) _askFace(vm);
-
     final success = vm.phase == ScanPhase.success;
     final s = vm.session;
 
@@ -115,59 +126,37 @@ class _ScanViewState extends State<_ScanView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Điểm danh', style: AppText.display(32, ScanColors.text, spacing: -0.02)),
+                Text(
+                  'QUÉT MÃ QR ĐIỂM DANH',
+                  style: AppText.display(26, ScanColors.text, spacing: -0.02),
+                ),
                 const SizedBox(height: 4),
                 Text(
-                  s == null ? 'Hiện không có lớp đang diễn ra' : '${s.courseName} · ${s.room}',
+                  s == null ? 'Sẵn sàng quét mã lớp học' : '${s.courseName} · Phòng ${s.room}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppText.body(15, ScanColors.muted),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 24),
                 Center(
-                  child: _Frame(
-                    verifying: vm.phase == ScanPhase.verifying,
-                    success: success,
+                  child: _CameraOrMorphFrame(
+                    vm: vm,
+                    controller: vm.cameraActive ? _ensureController() : null,
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
                 AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 320),
+                  duration: const Duration(milliseconds: 300),
                   switchInCurve: Curves.easeOut,
                   child: success
                       ? _SuccessCard(key: const ValueKey('ok'), vm: vm)
-                      : Column(
-                          key: const ValueKey('idle'),
-                          children: [
-                            Text(
-                              vm.phase == ScanPhase.verifying
-                                  ? 'Đang xác thực khuôn mặt, giữ yên máy.'
-                                  : 'Đưa mã QR của giảng viên vào khung.',
-                              textAlign: TextAlign.center,
-                              style: AppText.body(15, ScanColors.muted),
-                            ),
-                            if (vm.phase == ScanPhase.error && vm.error != null) ...[
-                              const SizedBox(height: 12),
-                              Text(
-                                vm.error!,
-                                textAlign: TextAlign.center,
-                                style: AppText.body(14, c.danger, weight: FontWeight.w600),
-                              ),
-                            ],
-                            const SizedBox(height: 20),
-                            AppButton(
-                              label: 'Mô phỏng quét QR',
-                              icon: Icons.qr_code_scanner_rounded,
-                              loading: vm.phase == ScanPhase.verifying,
-                              onTap: vm.simulateScan,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Camera sẽ được bật ở bản sau. Nút này lấy mã hợp lệ của lớp để thử toàn bộ luồng.',
-                              textAlign: TextAlign.center,
-                              style: AppText.body(12, ScanColors.muted, height: 1.4),
-                            ),
-                          ],
+                      : _ControlsAndFeedback(
+                          key: const ValueKey('ctrl'),
+                          vm: vm,
+                          accent: c.accent,
+                          onToggleFlash: () => _scannerController?.toggleTorch(),
+                          onSwitchCamera: () => _scannerController?.switchCamera(),
+                          onManualInput: () => _openManualInput(context, vm),
                         ),
                 ),
               ],
@@ -179,15 +168,18 @@ class _ScanViewState extends State<_ScanView> {
   }
 }
 
-class _Frame extends StatelessWidget {
-  const _Frame({required this.verifying, required this.success});
+class _CameraOrMorphFrame extends StatelessWidget {
+  const _CameraOrMorphFrame({required this.vm, required this.controller});
 
-  final bool verifying;
-  final bool success;
+  final ScanViewModel vm;
+  final MobileScannerController? controller;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final success = vm.phase == ScanPhase.success;
+    final verifying = vm.phase == ScanPhase.verifying;
+
     return Container(
       width: 310,
       height: 310,
@@ -195,42 +187,231 @@ class _Frame extends StatelessWidget {
         color: ScanColors.frame,
         borderRadius: BorderRadius.circular(36),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Stack(
         alignment: Alignment.center,
         children: [
-          CustomPaint(
-            size: const Size(310, 310),
-            painter: _BracketPainter(success ? c.accent : ScanColors.text),
-          ),
-          QrMorphGrid(
-            success: success,
-            baseColor: ScanColors.text,
-            accent: c.accent,
+          if (vm.cameraActive && controller != null)
+            MobileScanner(
+              controller: controller!,
+              onDetect: (capture) {
+                for (final barcode in capture.barcodes) {
+                  final val = barcode.rawValue;
+                  if (val != null && val.isNotEmpty) {
+                    vm.onQrDetected(val);
+                    break;
+                  }
+                }
+              },
+              errorBuilder: (context, error, child) {
+                final msg = switch (error.errorCode) {
+                  MobileScannerErrorCode.permissionDenied =>
+                    'Ứng dụng chưa được cấp quyền truy cập camera. Vui lòng bật quyền camera trong cài đặt trình duyệt hoặc thiết bị.',
+                  MobileScannerErrorCode.unsupported =>
+                    'Trình duyệt hoặc thiết bị này không hỗ trợ quét camera trực tiếp.',
+                  _ => 'Không thể khởi động camera (${error.errorCode.name}).',
+                };
+                return Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.videocam_off_rounded, color: c.danger, size: 42),
+                      const SizedBox(height: 12),
+                      Text(
+                        msg,
+                        textAlign: TextAlign.center,
+                        style: AppText.body(13, ScanColors.text, height: 1.4),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            )
+          else
+            QrMorphGrid(
+              success: success,
+              baseColor: ScanColors.text,
+              accent: c.accent,
+            ),
+          IgnorePointer(
+            child: CustomPaint(
+              size: const Size(310, 310),
+              painter: _BracketPainter(
+                success
+                    ? c.success
+                    : vm.phase == ScanPhase.error
+                        ? c.danger
+                        : c.accent,
+              ),
+            ),
           ),
           if (verifying)
             Positioned.fill(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: ScanColors.frame.withValues(alpha: 0.88),
-                  borderRadius: BorderRadius.circular(36),
+                  color: ScanColors.frame.withValues(alpha: 0.9),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     SizedBox(
-                      width: 40,
-                      height: 40,
+                      width: 42,
+                      height: 42,
                       child: CircularProgressIndicator(strokeWidth: 3.5, color: c.accent),
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      'Xác thực khuôn mặt',
-                      style: AppText.body(15, ScanColors.text, weight: FontWeight.w600),
+                      'Đang xác thực với máy chủ...',
+                      style: AppText.body(14, ScanColors.text, weight: FontWeight.w600),
                     ),
                   ],
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ControlsAndFeedback extends StatelessWidget {
+  const _ControlsAndFeedback({
+    super.key,
+    required this.vm,
+    required this.accent,
+    required this.onToggleFlash,
+    required this.onSwitchCamera,
+    required this.onManualInput,
+  });
+
+  final ScanViewModel vm;
+  final Color accent;
+  final VoidCallback onToggleFlash;
+  final VoidCallback onSwitchCamera;
+  final VoidCallback onManualInput;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+
+    return Column(
+      children: [
+        Text(
+          vm.cameraActive
+              ? 'Đưa mã QR trên màn hình giảng viên vào chính giữa khung quét.'
+              : 'Nhấn "Bật camera quét QR" để bắt đầu điểm danh.',
+          textAlign: TextAlign.center,
+          style: AppText.body(14, ScanColors.muted, height: 1.4),
+        ),
+        if (vm.phase == ScanPhase.error && vm.error != null) ...[
+          const SizedBox(height: 14),
+          _ErrorResultCard(
+            code: vm.errorCode ?? 'ERROR',
+            message: vm.error!,
+            dangerColor: c.danger,
+            warningColor: c.warning,
+          ),
+        ],
+        const SizedBox(height: 18),
+        if (vm.cameraActive) ...[
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Đèn flash',
+                  kind: AppButtonKind.secondary,
+                  icon: Icons.flash_on_rounded,
+                  onTap: onToggleFlash,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Đổi camera',
+                  kind: AppButtonKind.secondary,
+                  icon: Icons.cameraswitch_rounded,
+                  onTap: onSwitchCamera,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          AppButton(
+            label: 'Tắt camera',
+            kind: AppButtonKind.danger,
+            icon: Icons.videocam_off_rounded,
+            onTap: vm.stopCamera,
+          ),
+        ] else ...[
+          AppButton(
+            label: vm.phase == ScanPhase.error ? 'Quét lại mã QR' : 'Bật camera quét QR',
+            icon: Icons.qr_code_scanner_rounded,
+            loading: vm.phase == ScanPhase.verifying,
+            onTap: vm.startCamera,
+          ),
+          const SizedBox(height: 10),
+          TextButton.icon(
+            onPressed: onManualInput,
+            icon: Icon(Icons.keyboard_alt_outlined, color: accent, size: 18),
+            label: Text(
+              'Nhập mã QR thủ công (khi thiết bị không có camera)',
+              style: AppText.body(13, accent, weight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ErrorResultCard extends StatelessWidget {
+  const _ErrorResultCard({
+    required this.code,
+    required this.message,
+    required this.dangerColor,
+    required this.warningColor,
+  });
+
+  final String code;
+  final String message;
+  final Color dangerColor;
+  final Color warningColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final isWarning = code == 'QR_EXPIRED' || code == 'ALREADY_CHECKED_IN';
+    final color = isWarning ? warningColor : dangerColor;
+    final icon = switch (code) {
+      'QR_EXPIRED' => Icons.timer_off_outlined,
+      'ALREADY_CHECKED_IN' => Icons.verified_outlined,
+      'SESSION_CLOSED' => Icons.lock_outline_rounded,
+      'SESSION_NOT_OPEN' => Icons.hourglass_empty_rounded,
+      'NOT_ENROLLED' => Icons.person_off_outlined,
+      'INVALID_DEVICE' => Icons.phonelink_erase_outlined,
+      'NETWORK_ERROR' => Icons.wifi_off_rounded,
+      _ => Icons.error_outline_rounded,
+    };
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              message,
+              style: AppText.body(14, ScanColors.text, weight: FontWeight.w600, height: 1.4),
+            ),
+          ),
         ],
       ),
     );
@@ -249,7 +430,7 @@ class _BracketPainter extends CustomPainter {
     const r = 14.0;
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = 3.5
       ..strokeCap = StrokeCap.round
       ..color = color;
     final path = Path()
@@ -286,14 +467,21 @@ class _SuccessCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: ScanColors.frame,
         borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: c.success.withValues(alpha: 0.4)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text('Đã có mặt', style: AppText.display(24, ScanColors.text)),
-              const Spacer(),
+              Icon(Icons.check_circle_rounded, color: c.success, size: 26),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Điểm danh thành công!',
+                  style: AppText.display(22, ScanColors.text),
+                ),
+              ),
               if (r != null)
                 StatusChip(
                   label: r.status == AttendanceStatus.present ? 'Đúng giờ' : 'Đi trễ',
@@ -301,13 +489,18 @@ class _SuccessCard extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
+          Text(
+            'Chúc bạn có một buổi học tốt.',
+            style: AppText.body(14, ScanColors.muted),
+          ),
+          const SizedBox(height: 12),
           if (r != null) ...[
-            Text(hms(r.checkedAt), style: AppText.mono(30, c.accent, weight: FontWeight.w600)),
-            const SizedBox(height: 8),
+            Text(hms(r.checkedAt), style: AppText.mono(28, c.accent, weight: FontWeight.w700)),
+            const SizedBox(height: 6),
             Text(
-              '${r.courseName} · ${r.room}',
-              style: AppText.body(14, ScanColors.muted),
+              '${r.courseName} (${r.courseCode}) · Phòng ${r.room}',
+              style: AppText.body(14, ScanColors.text, weight: FontWeight.w500),
             ),
           ],
           const SizedBox(height: 18),

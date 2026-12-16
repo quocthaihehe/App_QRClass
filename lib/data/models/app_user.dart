@@ -31,4 +31,22 @@ class AppUser {
     final parts = name.trim().split(RegExp(r'\s+'));
     return parts.isEmpty ? name : parts.last;
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'email': email,
+        'code': code,
+        'role': role.name,
+        'department': department,
+      };
+
+  factory AppUser.fromJson(Map<String, dynamic> j) => AppUser(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        email: j['email'] as String,
+        code: j['code'] as String,
+        role: UserRole.values.byName(j['role'] as String),
+        department: j['department'] as String,
+      );
 }

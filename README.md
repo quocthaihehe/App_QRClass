@@ -1,90 +1,149 @@
 # QRClass
 
-Ứng dụng điểm danh trên Android cho môn Lập trình trên thiết bị di động. Giảng viên mở phiên điểm danh và hiển thị mã QR đổi mỗi 60 giây. Sinh viên quét mã, xác thực khuôn mặt rồi được ghi nhận có mặt. Sinh viên cũng gửi đơn xin nghỉ có kèm ảnh minh chứng, giảng viên duyệt trong app.
+Ứng dụng điểm danh lớp học bằng **mã QR động 60 giây**, gồm ứng dụng **Flutter** (Android / Web / Desktop) và **Backend Node.js + SQLite** thực tế. Một ứng dụng dùng chung cho hai vai trò **Giảng viên** và **Sinh viên**.
 
-Một app dùng chung cho hai vai trò, giao diện theo bản thiết kế "mềm nhưng chính xác" (phiên bản 4).
+---
 
-## Trạng thái hiện tại
+## Tính năng chính
 
-Đây là bản khung: giao diện và luồng màn hình đã đầy đủ, dữ liệu là mock lưu trên máy.
+### Giảng viên
+- Xem danh sách buổi học theo lịch giảng dạy và chọn buổi cần điểm danh.
+- Mở / đóng buổi điểm danh với các trạng thái: **Chưa mở**, **Đang điểm danh**, **Đã đóng**.
+- Trình chiếu mã QR kích thước lớn, độ tương phản cao, tự động đổi mã mới sau mỗi **60 giây**.
+- Đồng hồ đếm ngược 60 giây, thanh tiến trình và cảnh báo khi QR sắp hết hạn hoặc vừa được làm mới.
+- Theo dõi số lượng và danh sách sinh viên đã điểm danh theo thời gian thực, hỗ trợ điểm danh thủ công và duyệt đơn xin nghỉ phép.
 
-| Phần | Trạng thái |
-| --- | --- |
-| Đăng nhập, phân quyền sinh viên / giảng viên | Chạy với tài khoản mock |
-| Trang chủ, thông báo, lịch học, lịch sử điểm danh | Chạy với dữ liệu mock |
-| Mã QR của giảng viên (HMAC-SHA256, đổi mỗi 60 giây) | Chạy thật |
-| Quét QR của sinh viên | Mô phỏng bằng nút "Mô phỏng quét QR", chưa mở camera |
-| Nhận diện khuôn mặt | Mô phỏng các bước, chưa dùng camera và mô hình ML |
-| Vị trí GPS | Dùng tọa độ giả (10.8016, 106.7147) |
-| Đơn xin nghỉ, ảnh minh chứng (tối đa 3 ảnh) | Chạy, ảnh lấy từ thư viện hoặc camera |
-| Đổi bảng màu, chế độ sáng / tối | Chạy, lưu lại giữa các lần mở app |
+### Sinh viên
+- Màn hình **Quét mã QR điểm danh** sử dụng camera thật (`mobile_scanner`), hỗ trợ đèn flash, đổi camera trước/sau và nhập mã thủ công khi thiết bị không có camera.
+- Kiểm tra quyền camera và thông báo rõ ràng nếu trình duyệt/thiết bị không hỗ trợ.
+- Thông báo kết quả trực quan cho từng trường hợp: thành công, QR hết hạn, QR không hợp lệ, buổi chưa mở, buổi đã đóng, sinh viên không thuộc lớp, đã điểm danh rồi, thiết bị không hợp lệ, mất kết nối server.
+- Xem lịch học, lịch sử điểm danh và gửi đơn xin nghỉ phép kèm ảnh minh chứng.
 
-## Tài khoản dùng thử
+---
 
-| Vai trò | Email | Mật khẩu |
-| --- | --- | --- |
-| Sinh viên | sv@qrclass.app | 123456 |
-| Giảng viên | gv@qrclass.app | 123456 |
+## Bảo mật & Cơ chế QR động 60 giây
 
-Màn hình Hồ sơ có nút đặt lại dữ liệu demo.
+- **Token QR**: Định dạng `QRC1|<sessionId>|<slot>|<nonce>|<sig16>`, ký bằng `HMAC-SHA256` tại backend (`QR_SECRET` không bao giờ đưa xuống frontend).
+- **Thu hồi tức thì**: Khi QR mới được phát hành hoặc giảng viên đóng buổi điểm danh, toàn bộ QR cũ của buổi đó bị đánh dấu `revoked = 1` trong SQLite và bị từ chối ngay lập tức (`410 QR_EXPIRED` / `409 SESSION_CLOSED`).
+- **Định danh thiết bị**: Khi đăng nhập, server cấp JWT (`Authorization: Bearer ...`) và `deviceToken` có chữ ký `HMAC-SHA256` gắn với `userId` và `deviceId` (`X-Device-Token`). Một thiết bị không thể dùng để điểm danh hộ nhiều sinh viên trong cùng buổi học.
+- **Chống điểm danh trùng**: Kiểm tra trong transaction `BEGIN IMMEDIATE` kết hợp ràng buộc `UNIQUE(session_id, student_id)` trong bảng `attendance_records`.
 
-## Cách hoạt động của mã QR
+---
 
-Mã có dạng `QRC1|sessionId|slot|sig12`:
+## Kiến trúc & Cấu trúc thư mục
 
-- `slot` bằng thời gian hiện tại (giây) chia cho 60, nên mã đổi mỗi phút.
-- `sig12` là 12 ký tự đầu của chữ ký HMAC-SHA256 tính trên `sessionId` và `slot`.
-- Khi kiểm tra, app chấp nhận thêm 5 giây trễ sau khi mã hết hạn.
-- Mã sai phiên, hết hạn hoặc sai chữ ký đều bị từ chối. Các trường hợp này có test trong `test/widget_test.dart`.
-
-## Kiến trúc
-
-MVVM với `provider`. Mỗi màn hình có một ViewModel kế thừa `ChangeNotifier`. Dữ liệu truy cập qua các interface repository, hiện được cài đặt bằng lớp `Mock*`, nên khi có Firebase hoặc API chỉ cần viết lớp cài đặt mới và thay trong `lib/app/app.dart`.
-
+```text
+App_QRClass/
+├── backend/
+│   ├── migrations/001_init.sql   # Schema SQLite (users, courses, enrollments, class_sessions,
+│   │                             # attendance_sessions, qr_tokens, devices, attendance_records...)
+│   ├── src/
+│   │   ├── security.js           # Password scrypt, JWT, Device HMAC, QR HMAC
+│   │   ├── db.js                 # Khởi tạo SQLite, migration và dữ liệu mẫu
+│   │   ├── app.js                # REST API + SSE stream
+│   │   └── server.js             # HTTP server (mặc định cổng 8080)
+│   └── test/api.test.js          # Bộ test API & bảo mật (node --test)
+├── lib/
+│   ├── main.dart                 # Khởi tạo ApiClient, ThemeController
+│   ├── app/                      # MultiProvider, GoRouter
+│   ├── core/                     # Theme (3 bảng màu x sáng/tối), motion, widgets, utils
+│   ├── data/
+│   │   ├── api/                  # ApiClient + Api*Repository kết nối backend
+│   │   ├── models/               # AppUser, ClassSession, AttendanceRecord, QrPayload...
+│   │   ├── repositories/         # Interface Auth, Schedule, Attendance, Leave, Face
+│   │   └── mock/                 # Lớp Mock* (dự phòng/unit test)
+│   └── features/
+│       ├── auth/                 # Đăng nhập
+│       ├── home/                 # Trang chủ
+│       ├── schedule/             # Thời khóa biểu
+│       ├── session_qr/           # Màn hình QR & danh sách điểm danh (Giảng viên)
+│       ├── scan/                 # Màn hình quét QR camera (Sinh viên)
+│       ├── leave/                # Đơn xin nghỉ phép
+│       ├── history/              # Lịch sử điểm danh
+│       ├── face/                 # Đăng ký / xác thực khuôn mặt
+│       └── profile/              # Hồ sơ & cài đặt giao diện
+└── test/widget_test.dart         # Unit test cho QrTokenService
 ```
-lib/
-  main.dart              khởi tạo, khóa màn hình dọc, mở SharedPreferences
-  app/                   MultiProvider, GoRouter (5 tab + các route phụ)
-  core/
-    theme/               3 bảng màu x sáng/tối, font, ThemeController
-    motion/              hằng số chuyển động, Pressable
-    widgets/             thanh điều hướng nổi, thẻ, nút, toast, vòng đếm ngược...
-    utils/               định dạng, đồng hồ
-  data/
-    models/              người dùng, buổi học, điểm danh, đơn nghỉ, token QR
-    repositories/        interface Auth, Schedule, Attendance, Leave, Face
-    mock/                dữ liệu mẫu, MockDatabase, các lớp Mock*
-  features/
-    auth/  shell/  home/  schedule/  scan/  session_qr/
-    leave/  history/  face/  profile/
-test/
-  widget_test.dart       kiểm thử tạo và xác thực token QR
+
+---
+
+## Yêu cầu hệ thống
+
+- **Node.js** >= 22 (sử dụng `node:sqlite`, `node:http`, `node:crypto` tích hợp sẵn, không cần cài thêm `node_modules`)
+- **Flutter SDK** (Dart SDK `^3.13.7`)
+
+---
+
+## Hướng dẫn chạy dự án
+
+### 1. Khởi động Backend
+
+```bash
+cd backend
+npm start
 ```
 
-Thư viện chính: `provider`, `go_router`, `shared_preferences`, `google_fonts` (Bricolage Grotesque, JetBrains Mono), `qr_flutter`, `crypto`, `image_picker`, `path_provider`.
+Backend chạy mặc định tại `http://0.0.0.0:8080` và tự động tạo database SQLite tại `backend/data/qrclass.db`.
 
-## Chạy dự án
+Biến môi trường tùy chọn cho production:
+- `PORT`: Cổng HTTP (mặc định `8080`)
+- `QRCLASS_DB_PATH`: Đường dẫn file SQLite
+- `QRCLASS_AUTH_SECRET`, `QRCLASS_QR_SECRET`, `QRCLASS_DEVICE_SECRET`: Khóa bí mật ký token
 
-Yêu cầu: Flutter (Dart SDK ^3.13.7) và Android Studio có emulator hoặc một máy Android.
+### 2. Chạy ứng dụng Flutter
 
-```
+```bash
 flutter pub get
 flutter run
 ```
 
-Chạy kiểm thử và phân tích mã:
+- **Chrome (Web)**: `flutter run -d chrome --web-port 8090` (tự kết nối `http://localhost:8080`)
+- **Android Emulator**: tự kết nối `http://10.0.2.2:8080`
+- **Thiết bị thật / Server riêng**: truyền URL qua `--dart-define`:
+  ```bash
+  flutter run --dart-define=QRCLASS_API_URL=https://api.example.com
+  ```
 
-```
-flutter test
-flutter analyze
-```
+---
 
-Nếu gặp lỗi Kotlin "different roots" khi build với project và pub cache nằm khác ổ đĩa, `android/gradle.properties` đã đặt `kotlin.incremental=false` để tránh lỗi này.
+## Tài khoản dùng thử
 
-## Việc chưa làm
+Mật khẩu chung cho tất cả tài khoản mẫu: `123456`
 
-- Quét QR thật bằng camera.
-- Nhận diện khuôn mặt thật.
-- Lấy vị trí GPS thật và kiểm tra bán kính lớp học.
-- Thay các lớp `Mock*` bằng backend (Firebase hoặc API).
-- Đổi `applicationId` khỏi `com.example.qrclass`.
+| Vai trò | Email | Ghi chú |
+| --- | --- | --- |
+| Giảng viên | `gv@qrclass.app` | Phụ trách các lớp MOB301, SEC305, NET302 |
+| Sinh viên | `sv@qrclass.app` | Đã ghi danh đầy đủ các lớp |
+| Sinh viên ngoài lớp | `sv_other@qrclass.app` | Dùng để kiểm thử lỗi không thuộc lớp học |
+
+---
+
+## API chính
+
+| Method | Endpoint | Mô tả |
+| --- | --- | --- |
+| `GET` | `/api/health` | Kiểm tra server và đồng bộ thời gian |
+| `POST` | `/api/auth/login` | Đăng nhập, cấp JWT & `deviceToken` |
+| `GET` | `/api/sessions` | Lấy lịch học theo ngày hoặc sắp tới |
+| `GET` | `/api/attendance/sessions/:id/status` | Lấy trạng thái phiên điểm danh |
+| `POST` | `/api/attendance/sessions/:id/open` | Giảng viên mở buổi điểm danh |
+| `POST` | `/api/attendance/sessions/:id/close` | Giảng viên đóng buổi điểm danh |
+| `GET` | `/api/attendance/sessions/:id/qr` | Lấy mã QR hiện tại (tự xoay vòng mỗi 60s) |
+| `POST` | `/api/attendance/sessions/:id/qr/refresh` | Làm mới mã QR ngay lập tức |
+| `POST` | `/api/attendance/scan` | Sinh viên gửi mã QR để xác thực điểm danh |
+| `GET` | `/api/attendance/sessions/:id/attendees` | Danh sách sinh viên đã điểm danh |
+| `GET` | `/api/attendance/my` | Lịch sử điểm danh của sinh viên |
+
+---
+
+## Kiểm thử
+
+- **Kiểm thử Backend API & bảo mật**:
+  ```bash
+  node --test backend/test/api.test.js
+  ```
+- **Kiểm thử & phân tích mã Flutter**:
+  ```bash
+  flutter analyze
+  flutter test
+  ```

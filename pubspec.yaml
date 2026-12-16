@@ -18,6 +18,8 @@ dependencies:
   crypto: any
   image_picker: any
   path_provider: any
+  http: ^1.2.0
+  mobile_scanner: ^6.0.0
 
 dev_dependencies:
   flutter_test:

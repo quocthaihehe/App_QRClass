@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/utils/format.dart';
 import '../models/app_user.dart';
 import '../models/attendance_record.dart';
+import '../models/attendance_session_info.dart';
 import '../models/class_session.dart';
 import '../models/leave_request.dart';
 import '../models/qr_token.dart';
@@ -207,6 +208,63 @@ class MockAttendanceRepository implements AttendanceRepository {
     _db.commit();
     return pick;
   }
+
+  @override
+  Future<AttendanceSessionInfo> sessionStatus(String sessionId) async {
+    final open = _db.openSessions.contains(sessionId);
+    final count = _db.attendance.where((r) => r.sessionId == sessionId).length;
+    return AttendanceSessionInfo(
+      sessionId: sessionId,
+      status: open ? AttendanceSessionStatus.open : AttendanceSessionStatus.notOpen,
+      attendedCount: count,
+      rosterSize: MockSeed.roster.length,
+      serverTime: DateTime.now(),
+    );
+  }
+
+  @override
+  Future<QrPayload> openSession(String sessionId) async {
+    await setOpen(sessionId, true);
+    return currentQr(sessionId);
+  }
+
+  @override
+  Future<void> closeSession(String sessionId) => setOpen(sessionId, false);
+
+  @override
+  Future<QrPayload> currentQr(String sessionId) async {
+    final now = DateTime.now();
+    return QrPayload(
+      token: QrTokenService.issue(sessionId, now),
+      slot: QrTokenService.slotOf(now),
+      issuedAt: now,
+      expiresAt: now.add(Duration(seconds: QrTokenService.secondsLeft(now))),
+      secondsLeft: QrTokenService.secondsLeft(now),
+      rotated: false,
+      serverTime: now,
+    );
+  }
+
+  @override
+  Future<QrPayload> refreshQr(String sessionId) => currentQr(sessionId);
+
+  @override
+  Future<AttendanceRecord> scanQr({
+    required AppUser student,
+    required String token,
+    String? sessionId,
+  }) async {
+    final parts = token.split('|');
+    final targetId = sessionId ?? (parts.length >= 2 ? parts[1] : '');
+    final session = MockSeed.fromId(targetId);
+    if (session == null) {
+      throw const AttendanceException('Mã QR không hợp lệ.', code: 'INVALID_QR');
+    }
+    return checkIn(student: student, session: session, token: token);
+  }
+
+  @override
+  Stream<void> watchSession(String sessionId) => const Stream.empty();
 }
 
 class MockLeaveRepository implements LeaveRepository {
