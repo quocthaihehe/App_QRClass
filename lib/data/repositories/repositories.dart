@@ -2,19 +2,22 @@ import 'package:flutter/foundation.dart';
 
 import '../models/app_user.dart';
 import '../models/attendance_record.dart';
+import '../models/attendance_session_info.dart';
 import '../models/class_session.dart';
 import '../models/leave_request.dart';
 
 class AuthException implements Exception {
-  const AuthException(this.message);
+  const AuthException(this.message, {this.code = 'AUTH_ERROR'});
   final String message;
+  final String code;
   @override
   String toString() => message;
 }
 
 class AttendanceException implements Exception {
-  const AttendanceException(this.message);
+  const AttendanceException(this.message, {this.code = 'ATTENDANCE_ERROR'});
   final String message;
+  final String code;
   @override
   String toString() => message;
 }
@@ -43,11 +46,22 @@ abstract class AttendanceRepository {
   Future<List<AppUser>> roster();
   Future<bool> isOpen(String sessionId);
   Future<void> setOpen(String sessionId, bool open);
+  Future<AttendanceSessionInfo> sessionStatus(String sessionId);
+  Future<QrPayload> openSession(String sessionId);
+  Future<void> closeSession(String sessionId);
+  Future<QrPayload> currentQr(String sessionId);
+  Future<QrPayload> refreshQr(String sessionId);
   Future<AttendanceRecord> checkIn({
     required AppUser student,
     required ClassSession session,
     required String token,
   });
+  Future<AttendanceRecord> scanQr({
+    required AppUser student,
+    required String token,
+    String? sessionId,
+  });
+  Stream<void> watchSession(String sessionId);
   Future<List<AttendanceRecord>> forStudent(String studentId);
   Future<List<AttendanceRecord>> forSession(String sessionId);
   Future<void> markManual({

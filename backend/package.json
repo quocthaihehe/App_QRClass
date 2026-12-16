@@ -1,0 +1,13 @@
+{
+  "name": "qrclass-backend",
+  "version": "1.0.0",
+  "description": "QRClass Attendance Backend API & SQLite Database",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/api.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -30,4 +30,15 @@ class ClassSession {
     if (total <= 0) return 0;
     return (now.difference(start).inSeconds / total).clamp(0.0, 1.0).toDouble();
   }
+
+  factory ClassSession.fromJson(Map<String, dynamic> j) => ClassSession(
+        id: j['id'] as String,
+        courseCode: j['courseCode'] as String,
+        courseName: j['courseName'] as String,
+        room: j['room'] as String,
+        lecturerId: j['lecturerId'] as String,
+        lecturerName: j['lecturerName'] as String,
+        start: DateTime.parse(j['start'] as String).toLocal(),
+        end: DateTime.parse(j['end'] as String).toLocal(),
+      );
 }

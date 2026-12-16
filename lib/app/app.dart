@@ -6,16 +6,16 @@ import 'package:provider/provider.dart';
 import '../core/theme/theme_controller.dart';
 import '../core/utils/clock.dart';
 import '../core/widgets/nav_scroll_listener.dart';
-import '../data/mock/mock_database.dart';
-import '../data/mock/mock_repositories.dart';
+import '../data/api/api_client.dart';
+import '../data/api/api_repositories.dart';
 import '../data/repositories/repositories.dart';
 import '../features/auth/viewmodel/auth_viewmodel.dart';
 import 'router.dart';
 
 class QRClassApp extends StatefulWidget {
-  const QRClassApp({super.key, required this.db, required this.theme});
+  const QRClassApp({super.key, required this.api, required this.theme});
 
-  final MockDatabase db;
+  final ApiClient api;
   final ThemeController theme;
 
   @override
@@ -23,11 +23,11 @@ class QRClassApp extends StatefulWidget {
 }
 
 class _QRClassAppState extends State<QRClassApp> {
-  late final AuthRepository _authRepo = MockAuthRepository(widget.db);
-  late final ScheduleRepository _scheduleRepo = MockScheduleRepository(widget.db);
-  late final AttendanceRepository _attendanceRepo = MockAttendanceRepository(widget.db);
-  late final LeaveRepository _leaveRepo = MockLeaveRepository(widget.db);
-  late final FaceRepository _faceRepo = MockFaceRepository(widget.db);
+  late final AuthRepository _authRepo = ApiAuthRepository(widget.api);
+  late final ScheduleRepository _scheduleRepo = ApiScheduleRepository(widget.api);
+  late final AttendanceRepository _attendanceRepo = ApiAttendanceRepository(widget.api);
+  late final LeaveRepository _leaveRepo = ApiLeaveRepository(widget.api);
+  late final FaceRepository _faceRepo = ApiFaceRepository(widget.api);
   late final AuthViewModel _auth = AuthViewModel(_authRepo);
   late final NavVisibility _nav = NavVisibility();
   late final Clock _clock = Clock();
@@ -47,6 +47,7 @@ class _QRClassAppState extends State<QRClassApp> {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<ThemeController>.value(value: widget.theme),
+        ChangeNotifierProvider<ApiClient>.value(value: widget.api),
         ChangeNotifierProvider<AuthViewModel>.value(value: _auth),
         ChangeNotifierProvider<NavVisibility>.value(value: _nav),
         Provider<Clock>.value(value: _clock),
