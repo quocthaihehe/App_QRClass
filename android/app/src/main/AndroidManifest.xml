@@ -1,6 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Gọi API và WebSocket của server QRClass. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Connectivity Plus đọc trạng thái mạng để chặn điểm danh khi mất mạng. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- Quét QR điểm danh và mã ghép trang chiếu. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
-        android:label="qrclass"
+        android:label="QRClass"
+        android:usesCleartextTraffic="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_palettes.dart';
@@ -40,6 +41,8 @@ class _ProfileView extends StatelessWidget {
     final c = context.colors;
     final user = vm.user;
     final isStudent = user.role == UserRole.student;
+    final config = context.read<AppConfig>();
+    final useMock = config.useMock;
 
     return SafeArea(
       bottom: false,
@@ -133,13 +136,22 @@ class _ProfileView extends StatelessWidget {
                       onTap: () => context.push('/face'),
                     ),
                     _Divider(),
+                  ] else ...[
+                    _Row(
+                      icon: Icons.phonelink_setup_rounded,
+                      title: 'Yêu cầu đổi điện thoại',
+                      onTap: () => context.push('/device-changes'),
+                    ),
+                    _Divider(),
                   ],
-                  _Row(
-                    icon: Icons.restart_alt_rounded,
-                    title: 'Đặt lại dữ liệu mẫu',
-                    onTap: () => _confirmReset(context),
-                  ),
-                  _Divider(),
+                  if (useMock) ...[
+                    _Row(
+                      icon: Icons.restart_alt_rounded,
+                      title: 'Đặt lại dữ liệu mẫu',
+                      onTap: () => _confirmReset(context),
+                    ),
+                    _Divider(),
+                  ],
                   _Row(
                     icon: Icons.logout_rounded,
                     title: 'Đăng xuất',
@@ -152,7 +164,7 @@ class _ProfileView extends StatelessWidget {
             const SizedBox(height: 22),
             Center(
               child: Text(
-                'QRClass 1.0 · dữ liệu mẫu trên máy',
+                useMock ? 'QRClass 1.0 · dữ liệu mẫu trên máy' : 'QRClass 1.0 · máy chủ ${config.apiBaseUrl}',
                 style: AppText.body(12, c.muted),
               ),
             ),

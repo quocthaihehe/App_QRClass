@@ -7,6 +7,7 @@ import '../../core/utils/format.dart';
 import '../models/attendance_record.dart';
 import '../models/class_session.dart';
 import '../models/leave_request.dart';
+import '../models/surprise_check.dart';
 import 'mock_seed.dart';
 
 /// Kho dữ liệu giả, lưu JSON vào SharedPreferences. Mọi thay đổi đều gọi [commit]
@@ -27,6 +28,7 @@ class MockDatabase extends ChangeNotifier {
   final Set<String> faceUsers = <String>{};
   final List<AttendanceRecord> attendance = <AttendanceRecord>[];
   final List<LeaveRequest> leaves = <LeaveRequest>[];
+  final List<SurpriseCheck> surpriseChecks = <SurpriseCheck>[];
 
   static MockDatabase open(SharedPreferences prefs) {
     final db = MockDatabase._(prefs);
@@ -54,6 +56,10 @@ class MockDatabase extends ChangeNotifier {
           ..clear()
           ..addAll((m['leaves'] as List)
               .map((e) => LeaveRequest.fromJson(e as Map<String, dynamic>)));
+        surpriseChecks
+          ..clear()
+          ..addAll(((m['surpriseChecks'] as List?) ?? const [])
+              .map((e) => SurpriseCheck.fromJson(e as Map<String, dynamic>)));
         return;
       } catch (_) {
         // Dữ liệu cũ hỏng hoặc khác định dạng: dựng lại từ đầu.
@@ -69,6 +75,7 @@ class MockDatabase extends ChangeNotifier {
     faceUsers.clear();
     attendance.clear();
     leaves.clear();
+    surpriseChecks.clear();
 
     final now = DateTime.now();
     final today = dateOnly(now);
@@ -156,6 +163,7 @@ class MockDatabase extends ChangeNotifier {
         'face': faceUsers.toList(),
         'attendance': attendance.map((e) => e.toJson()).toList(),
         'leaves': leaves.map((e) => e.toJson()).toList(),
+        'surpriseChecks': surpriseChecks.map((e) => e.toJson()).toList(),
       }),
     );
   }

@@ -131,7 +131,7 @@ class _EvidenceViewerState extends State<_EvidenceViewer> {
                   child: Image.file(
                     File(widget.paths[i]),
                     fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(
+                    errorBuilder: (_, _, _) => const Icon(
                       Icons.broken_image_outlined,
                       color: Colors.white54,
                       size: 48,
@@ -209,7 +209,7 @@ class EvidenceThumb extends StatelessWidget {
                   File(path),
                   fit: BoxFit.cover,
                   cacheWidth: 220,
-                  errorBuilder: (_, __, ___) => Container(
+                  errorBuilder: (_, _, _) => Container(
                     color: c.bg,
                     child: Icon(Icons.broken_image_outlined, color: c.muted),
                   ),

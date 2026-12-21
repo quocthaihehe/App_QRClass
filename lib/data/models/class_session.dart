@@ -19,6 +19,18 @@ class ClassSession {
   final DateTime start;
   final DateTime end;
 
+  /// Server trả giờ UTC dạng ISO 8601; đổi về giờ máy để hiển thị và so sánh.
+  factory ClassSession.fromJson(Map<String, dynamic> j) => ClassSession(
+        id: j['id'] as String,
+        courseCode: j['courseCode'] as String,
+        courseName: j['courseName'] as String,
+        room: j['room'] as String,
+        lecturerId: j['lecturerId'] as String,
+        lecturerName: (j['lecturerName'] as String?) ?? '',
+        start: DateTime.parse(j['start'] as String).toLocal(),
+        end: DateTime.parse(j['end'] as String).toLocal(),
+      );
+
   bool isOngoing(DateTime now) => !now.isBefore(start) && now.isBefore(end);
   bool hasEnded(DateTime now) => !now.isBefore(end);
   bool isUpcoming(DateTime now) => now.isBefore(start);

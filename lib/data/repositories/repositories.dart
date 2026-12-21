@@ -1,22 +1,53 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/errors/app_error.dart';
 import '../models/app_user.dart';
 import '../models/attendance_record.dart';
 import '../models/class_session.dart';
 import '../models/leave_request.dart';
+import '../models/qr_token.dart';
+import '../models/surprise_check.dart';
 
+/// [code] theo bảng mã lỗi chung (lib/core/errors/app_error.dart).
 class AuthException implements Exception {
-  const AuthException(this.message);
+  const AuthException(this.message, {this.code = ErrorCodes.unknown});
   final String message;
+  final String code;
   @override
   String toString() => message;
 }
 
 class AttendanceException implements Exception {
-  const AttendanceException(this.message);
+  const AttendanceException(this.message, {this.code = ErrorCodes.unknown});
   final String message;
+  final String code;
   @override
   String toString() => message;
+}
+
+/// Yêu cầu đổi điện thoại của sinh viên, giảng viên xem và duyệt.
+class DeviceChangeRequest {
+  const DeviceChangeRequest({
+    required this.id,
+    required this.studentId,
+    required this.studentName,
+    required this.studentCode,
+    required this.createdAt,
+  });
+
+  factory DeviceChangeRequest.fromJson(Map<String, dynamic> j) => DeviceChangeRequest(
+        id: j['id'] as String,
+        studentId: j['studentId'] as String,
+        studentName: j['studentName'] as String,
+        studentCode: j['studentCode'] as String,
+        createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
+      );
+
+  final String id;
+  final String studentId;
+  final String studentName;
+  final String studentCode;
+  final DateTime createdAt;
 }
 
 /// Các interface này là ranh giới giữa ViewModel và nguồn dữ liệu.
@@ -28,6 +59,14 @@ abstract class AuthRepository {
   Future<AppUser> login(String email, String password);
   Future<void> logout();
   Future<void> resetDemoData();
+
+  /// Máy này bị chặn vì tài khoản đã gắn máy khác: gửi yêu cầu đổi máy.
+  Future<void> requestDeviceChange(String email, String password);
+
+  /// Giảng viên: yêu cầu đổi máy đang chờ duyệt.
+  Future<List<DeviceChangeRequest>> pendingDeviceChanges();
+
+  Future<void> reviewDeviceChange(String id, {required bool approve});
 }
 
 abstract class ScheduleRepository {
@@ -43,6 +82,12 @@ abstract class AttendanceRepository {
   Future<List<AppUser>> roster();
   Future<bool> isOpen(String sessionId);
   Future<void> setOpen(String sessionId, bool open);
+
+  /// Mã QR hiện tại của buổi đang mở. Bản API lấy từ server, app không giữ khóa ký.
+  Future<QrTicket> currentQr(String sessionId);
+
+  /// Ghép trang chiếu trên laptop (mã 6 số hoặc nội dung QR "QRCP|...") vào buổi học.
+  Future<void> pairDisplay(String sessionId, String code);
   Future<AttendanceRecord> checkIn({
     required AppUser student,
     required ClassSession session,
@@ -50,12 +95,39 @@ abstract class AttendanceRepository {
   });
   Future<List<AttendanceRecord>> forStudent(String studentId);
   Future<List<AttendanceRecord>> forSession(String sessionId);
-  Future<void> markManual({
+
+  /// Luồng cập nhật trực tiếp theo thời gian thực (WebSocket ở backend).
+  Stream<List<AttendanceRecord>> watchSession(String sessionId);
+
+  /// Chỉnh tay trạng thái điểm danh (có mặt / vắng / có phép) và ghi lại người sửa + thời điểm.
+  Future<AttendanceRecord> markManual({
     required ClassSession session,
     required AppUser student,
-    required bool present,
+    required AttendanceStatus status,
+    required AppUser editor,
   });
+
   Future<AppUser?> simulateRandomStudent(ClassSession session);
+}
+
+abstract class SurpriseCheckRepository {
+  Listenable get changes;
+  Future<SurpriseCheck> trigger({
+    required ClassSession session,
+    required AppUser lecturer,
+    int durationSeconds = SurpriseCheck.defaultDurationSeconds,
+  });
+  Future<SurpriseCheck?> latestForSession(String sessionId);
+  Future<SurpriseCheck?> byId(String id);
+  Future<SurpriseCheck?> activeForStudent(AppUser student, DateTime now);
+  Future<List<SurpriseCheck>> forLecturer(String lecturerId);
+  Future<SurpriseCheck> submitVerification({
+    required String checkId,
+    required AppUser student,
+    required bool faceMatched,
+  });
+  Stream<SurpriseCheck?> watchSessionCheck(String sessionId);
+  Future<SurpriseResponse?> simulateRandomVerification(String checkId);
 }
 
 abstract class LeaveRepository {

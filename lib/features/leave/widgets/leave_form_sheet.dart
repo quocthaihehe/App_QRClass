@@ -139,7 +139,7 @@ class _LeaveFormState extends State<_LeaveForm> {
                 child: ListView.separated(
                   shrinkWrap: true,
                   itemCount: _sessions.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, i) {
                     final s = _sessions[i];
                     final selected = s.id == _selectedId;

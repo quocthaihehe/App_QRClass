@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../core/motion/motion.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/floating_nav_bar.dart';
+import '../../../core/widgets/offline_banner.dart';
 import '../../../core/widgets/nav_scroll_listener.dart';
 import '../../../data/models/app_user.dart';
 import '../../auth/viewmodel/auth_viewmodel.dart';
@@ -31,6 +32,13 @@ class ShellScreen extends StatelessWidget {
       body: Stack(
         children: [
           Positioned.fill(child: navigationShell),
+          // Banner mất mạng nằm trên mọi tab, dưới thanh trạng thái.
+          Positioned(
+            left: 16,
+            right: 16,
+            top: MediaQuery.paddingOf(context).top + 6,
+            child: const OfflineBanner(),
+          ),
           Positioned(
             left: 18,
             right: 18,

@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev1, dev2, dev3, dev4, dev5]
+  pull_request:
+
+jobs:
+  flutter:
+    name: Flutter analyze + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Phân tích mã
+        run: flutter analyze --no-fatal-infos
+      - name: Chạy test
+        run: flutter test
+
+  server:
+    name: Server test (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qrclass
+          POSTGRES_PASSWORD: qrclass
+          POSTGRES_DB: qrclass_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U qrclass"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://qrclass:qrclass@localhost:5432/qrclass_test

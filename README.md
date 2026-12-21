@@ -12,8 +12,10 @@ Một app dùng chung cho hai vai trò, giao diện theo bản thiết kế "m�
 | --- | --- |
 | Đăng nhập, phân quyền sinh viên / giảng viên | Chạy với tài khoản mock |
 | Trang chủ, thông báo, lịch học, lịch sử điểm danh | Chạy với dữ liệu mock |
-| Mã QR của giảng viên (HMAC-SHA256, đổi mỗi 60 giây) | Chạy thật |
-| Quét QR của sinh viên | Mô phỏng bằng nút "Mô phỏng quét QR", chưa mở camera |
+| Mã QR do server ký (HMAC-SHA256, đổi mỗi 20 giây), trang chiếu trên laptop | Chạy thật khi có server |
+| Quét QR của sinh viên | Camera thật (mobile_scanner); nút mô phỏng chỉ còn ở chế độ dữ liệu mẫu |
+| Đăng nhập JWT, gắn tài khoản với điện thoại, duyệt đổi máy | Chạy thật khi có server |
+| Bảng điểm danh trực tiếp | WebSocket khi có server, Stream giả ở chế độ mẫu |
 | Nhận diện khuôn mặt | Mô phỏng các bước, chưa dùng camera và mô hình ML |
 | Vị trí GPS | Dùng tọa độ giả (10.8016, 106.7147) |
 | Đơn xin nghỉ, ảnh minh chứng (tối đa 3 ảnh) | Chạy, ảnh lấy từ thư viện hoặc camera |
@@ -30,12 +32,13 @@ Màn hình Hồ sơ có nút đặt lại dữ liệu demo.
 
 ## Cách hoạt động của mã QR
 
-Mã có dạng `QRC1|sessionId|slot|sig12`:
+Mã có dạng `QRC2|sessionId|slot|chữ ký`:
 
-- `slot` bằng thời gian hiện tại (giây) chia cho 60, nên mã đổi mỗi phút.
-- `sig12` là 12 ký tự đầu của chữ ký HMAC-SHA256 tính trên `sessionId` và `slot`.
-- Khi kiểm tra, app chấp nhận thêm 5 giây trễ sau khi mã hết hạn.
-- Mã sai phiên, hết hạn hoặc sai chữ ký đều bị từ chối. Các trường hợp này có test trong `test/widget_test.dart`.
+- `slot` bằng thời gian hiện tại (giây) chia cho 20, nên mã đổi mỗi 20 giây.
+- Chữ ký là HMAC-SHA256 bằng khóa riêng của từng buổi. Khóa chỉ nằm trong cơ sở dữ liệu của server, app không giữ khóa.
+- Mã của chu kỳ trước được nhận thêm 5 giây để bù độ trễ.
+- Server kiểm tra theo thứ tự: đúng dạng, buổi tồn tại, có tên trong lớp, buổi đang mở, chưa kết thúc, chữ ký, còn hạn, đúng điện thoại, chưa điểm danh. Mỗi lỗi có một mã riêng (docs/api/error-codes.md).
+- Ở chế độ dữ liệu mẫu, app tự ký bằng khóa sinh ngẫu nhiên mỗi lần mở app.
 
 ## Kiến trúc
 
@@ -65,26 +68,44 @@ Thư viện chính: `provider`, `go_router`, `shared_preferences`, `google_fonts
 
 ## Chạy dự án
 
-Yêu cầu: Flutter (Dart SDK ^3.13.7) và Android Studio có emulator hoặc một máy Android.
+Yêu cầu: Flutter (Dart SDK ^3.13.7), Android Studio có emulator hoặc một máy Android.
+
+### Chỉ chạy app với dữ liệu mẫu
 
 ```
 flutter pub get
 flutter run
 ```
 
-Chạy kiểm thử và phân tích mã:
+### Chạy với server
+
+Cần Docker Desktop trên laptop.
 
 ```
-flutter test
-flutter analyze
+docker compose up -d --build
 ```
+
+- API chạy ở cổng 3000, dữ liệu mẫu (cùng tài khoản như trên) được tạo ở lần chạy đầu.
+- Trang chiếu: mở `http://localhost:3000/present` trên laptop cắm máy chiếu.
+- Điện thoại cùng WiFi với laptop: `flutter run --dart-define=API_BASE_URL=http://<IP-laptop>:3000`
+- Máy ảo Android: `flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000`
+
+Đặc tả API: `docs/api/openapi.yaml`. Bảng mã lỗi: `docs/api/error-codes.md`.
+
+### Kiểm tra
+
+```
+flutter analyze
+flutter test
+cd server && npm ci && npm test     # cần PostgreSQL, xem server/.env.example
+```
+
+GitHub Actions chạy cả hai phần cho mỗi lần push và Pull Request (`.github/workflows/ci.yml`).
 
 Nếu gặp lỗi Kotlin "different roots" khi build với project và pub cache nằm khác ổ đĩa, `android/gradle.properties` đã đặt `kotlin.incremental=false` để tránh lỗi này.
 
 ## Việc chưa làm
 
-- Quét QR thật bằng camera.
 - Nhận diện khuôn mặt thật.
 - Lấy vị trí GPS thật và kiểm tra bán kính lớp học.
-- Thay các lớp `Mock*` bằng backend (Firebase hoặc API).
-- Đổi `applicationId` khỏi `com.example.qrclass`.
+- Đưa điểm danh bất ngờ, đơn nghỉ và khuôn mặt lên server (hiện vẫn dùng Mock).

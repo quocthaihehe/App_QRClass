@@ -18,6 +18,13 @@ dependencies:
   crypto: any
   image_picker: any
   path_provider: any
+  # Bước 1-2: gọi API, theo dõi mạng, lưu token an toàn, quét QR bằng camera, WebSocket.
+  dio: any
+  connectivity_plus: any
+  flutter_secure_storage: any
+  mobile_scanner: any
+  web_socket_channel: any
+  wakelock_plus: any
 
 dev_dependencies:
   flutter_test:

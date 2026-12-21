@@ -5,12 +5,16 @@ import 'package:provider/provider.dart';
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/clock.dart';
 import '../../../core/utils/format.dart';
+import '../../../core/widgets/app_card.dart';
+import '../../../core/widgets/countdown_ring.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nav_scroll_listener.dart';
 import '../../../core/widgets/qr_logo.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../data/models/app_user.dart';
+import '../../../data/models/surprise_check.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../schedule/widgets/session_detail_sheet.dart';
 import '../viewmodel/home_viewmodel.dart';
@@ -30,6 +34,7 @@ class HomeScreen extends StatelessWidget {
         user: user,
         schedule: ctx.read<ScheduleRepository>(),
         attendance: ctx.read<AttendanceRepository>(),
+        surpriseChecks: ctx.read<SurpriseCheckRepository>(),
       ),
       child: const _HomeView(),
     );
@@ -99,6 +104,13 @@ class _HomeView extends StatelessWidget {
             const SizedBox(height: 18),
             _DayStrip(vm: vm),
             const SizedBox(height: 20),
+            if (isStudent && vm.activeSurprise != null) ...[
+              _SurpriseBanner(
+                check: vm.activeSurprise!,
+                onVerify: () => context.push('/surprise/${vm.activeSurprise!.id}'),
+              ),
+              const SizedBox(height: 16),
+            ],
             if (on != null) ...[
               OngoingCard(
                 session: on,
@@ -198,6 +210,76 @@ class _DayStrip extends StatelessWidget {
           if (i < days.length - 1) const SizedBox(width: 6),
         ],
       ],
+    );
+  }
+}
+
+class _SurpriseBanner extends StatelessWidget {
+  const _SurpriseBanner({required this.check, required this.onVerify});
+
+  final SurpriseCheck check;
+  final VoidCallback onVerify;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final clock = context.read<Clock>();
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: clock.now,
+      builder: (context, now, _) {
+        if (!check.isActive(now)) return const SizedBox.shrink();
+        final left = check.secondsLeft(now);
+        return AppCard(
+          padding: const EdgeInsets.all(18),
+          radius: 24,
+          border: true,
+          onTap: onVerify,
+          child: Row(
+            children: [
+              CountdownRing(
+                progress: left / check.durationSeconds,
+                color: c.warning,
+                track: c.line,
+                size: 52,
+                stroke: 5,
+                child: Text(
+                  '$left',
+                  style: AppText.mono(13, c.text, weight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Điểm danh bất ngờ · ${check.courseCode}',
+                      style: AppText.display(16, c.text, weight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Chạm để xác thực khuôn mặt trong ${left}s',
+                      style: AppText.body(13, c.muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: c.accent,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  'Xác thực',
+                  style: AppText.body(12, c.onAccent, weight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

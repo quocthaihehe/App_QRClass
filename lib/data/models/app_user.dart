@@ -19,6 +19,24 @@ class AppUser {
 
   bool get isStudent => role == UserRole.student;
 
+  factory AppUser.fromJson(Map<String, dynamic> j) => AppUser(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        email: j['email'] as String,
+        code: j['code'] as String,
+        role: UserRole.values.byName(j['role'] as String),
+        department: (j['department'] as String?) ?? '',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'email': email,
+        'code': code,
+        'role': role.name,
+        'department': department,
+      };
+
   /// Hai chữ cái đầu của hai từ cuối, ví dụ "Quốc Thái" -> "QT".
   String get initials {
     final parts = name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();

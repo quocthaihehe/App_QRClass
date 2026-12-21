@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/offline_banner.dart';
 import '../../../core/widgets/qr_logo.dart';
 import '../../../data/mock/mock_seed.dart';
 import '../viewmodel/auth_viewmodel.dart';
@@ -42,15 +44,22 @@ class _LoginScreenState extends State<LoginScreen> {
     await context.read<AuthViewModel>().login(_email.text, _password.text);
   }
 
+  Future<void> _requestDeviceChange() async {
+    FocusScope.of(context).unfocus();
+    await context.read<AuthViewModel>().requestDeviceChange(_email.text, _password.text);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final vm = context.watch<AuthViewModel>();
+    final useMock = context.read<AppConfig>().useMock;
     return Scaffold(
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
           children: [
+            const OfflineBanner(margin: EdgeInsets.only(bottom: 16)),
             const QrLogo(size: 30),
             const SizedBox(height: 44),
             Text(
@@ -101,6 +110,16 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 20),
             AppButton(label: 'Đăng nhập', loading: vm.loading, onTap: _submit),
+            if (vm.deviceBlocked) ...[
+              const SizedBox(height: 12),
+              AppButton(
+                label: vm.deviceChangePending ? 'Đã gửi, chờ giảng viên duyệt' : 'Gửi yêu cầu đổi máy',
+                icon: Icons.phonelink_setup_rounded,
+                kind: AppButtonKind.secondary,
+                loading: vm.loading,
+                onTap: vm.deviceChangePending ? null : _requestDeviceChange,
+              ),
+            ],
             const SizedBox(height: 28),
             Text('Tài khoản mẫu', style: AppText.body(13, c.muted, weight: FontWeight.w600)),
             const SizedBox(height: 10),
@@ -113,7 +132,9 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 28),
             Text(
-              'Dữ liệu trong bản này là dữ liệu mẫu, lưu ngay trên máy. Mật khẩu chung của hai tài khoản là ${MockSeed.password}.',
+              useMock
+                  ? 'Bản này chạy dữ liệu mẫu lưu ngay trên máy. Mật khẩu chung của hai tài khoản là ${MockSeed.password}.'
+                  : 'Đang kết nối máy chủ ${context.read<AppConfig>().apiBaseUrl}. Mỗi tài khoản sinh viên chỉ dùng được trên một điện thoại.',
               style: AppText.body(13, c.muted, height: 1.45),
             ),
           ],

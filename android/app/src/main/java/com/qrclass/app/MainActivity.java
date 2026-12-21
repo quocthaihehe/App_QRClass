@@ -1,4 +1,4 @@
-package com.example.qrclass;
+package com.qrclass.app;
 
 import io.flutter.embedding.android.FlutterActivity;
 
