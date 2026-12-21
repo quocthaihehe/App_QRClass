@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/errors/app_error.dart';
+import '../../../core/location/location_service.dart';
 import '../../../core/utils/format.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/attendance_record.dart';
 import '../../../data/models/class_session.dart';
+import '../../../data/models/geofence.dart';
 import '../../../data/models/qr_token.dart';
 import '../../../data/models/surprise_check.dart';
 import '../../../data/repositories/repositories.dart';
@@ -21,9 +23,11 @@ class SessionQrViewModel extends ChangeNotifier {
     required ScheduleRepository schedule,
     required AttendanceRepository attendance,
     SurpriseCheckRepository? surpriseChecks,
+    LocationService? location,
   })  : _schedule = schedule,
         _attendance = attendance,
-        _surpriseChecks = surpriseChecks {
+        _surpriseChecks = surpriseChecks,
+        _location = location {
     _attendance.changes.addListener(_refreshCounts);
     _surpriseChecks?.changes.addListener(_refreshSurprise);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
@@ -34,6 +38,7 @@ class SessionQrViewModel extends ChangeNotifier {
   final ScheduleRepository _schedule;
   final AttendanceRepository _attendance;
   final SurpriseCheckRepository? _surpriseChecks;
+  final LocationService? _location;
   Timer? _timer;
   StreamSubscription<List<AttendanceRecord>>? _liveSub;
   String? _liveSessionId;
@@ -99,17 +104,52 @@ class SessionQrViewModel extends ChangeNotifier {
     });
   }
 
-  /// Mở hoặc đóng điểm danh. Trả câu báo lỗi nếu không làm được.
+  /// Câu báo sau khi mở: tâm điểm danh lấy từ đâu.
+  String? notice;
+
+  /// Vị trí giảng viên lúc mở, dùng làm tâm. Không lấy được thì trả null để
+  /// server dùng tọa độ phòng học; việc mở điểm danh không bị chặn vì GPS.
+  Future<LocationFix?> _lecturerFix() async {
+    final loc = _location;
+    if (loc == null) return null;
+    try {
+      return await loc.current(timeout: const Duration(seconds: 8));
+    } on LocationException {
+      return null;
+    }
+  }
+
+  static String _fenceNotice(Geofence? f) {
+    if (f == null) return 'Đã mở điểm danh.';
+    if (f.source == AnchorSource.lecturer) {
+      final acc = f.accuracyM == null ? '' : ', sai số ${f.accuracyM!.round()} m';
+      return 'Tâm điểm danh là vị trí của bạn$acc. Bán kính ${f.radiusM} m.';
+    }
+    return 'Không lấy được vị trí đủ chính xác, tâm là tọa độ phòng học. Có thể dời tâm trong Bản đồ.';
+  }
+
+  /// Mở hoặc đóng điểm danh. Trả câu báo lỗi nếu không làm được; mở thành công thì
+  /// đặt [notice] cho biết tâm đang dùng.
   Future<String?> toggleOpen() async {
     final s = selected;
     if (s == null || busy) return null;
     busy = true;
+    notice = null;
     notifyListeners();
     try {
-      await _attendance.setOpen(s.id, !isOpen);
-      isOpen = !isOpen;
+      final opening = !isOpen;
+      final anchor = opening ? await _lecturerFix() : null;
+      await _attendance.setOpen(s.id, opening, anchor: anchor);
+      isOpen = opening;
       ticket = null;
       token = '';
+      if (opening) {
+        try {
+          notice = _fenceNotice(await _attendance.geofence(s.id));
+        } on AttendanceException {
+          notice = null;
+        }
+      }
       return null;
     } on AttendanceException catch (e) {
       return describeError(e.code, fallbackMessage: e.message).message;

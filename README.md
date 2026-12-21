@@ -17,7 +17,8 @@ Một app dùng chung cho hai vai trò, giao diện theo bản thiết kế "m�
 | Đăng nhập JWT, gắn tài khoản với điện thoại, duyệt đổi máy | Chạy thật khi có server |
 | Bảng điểm danh trực tiếp | WebSocket khi có server, Stream giả ở chế độ mẫu |
 | Nhận diện khuôn mặt | Mô phỏng các bước, chưa dùng camera và mô hình ML |
-| Vị trí GPS | Dùng tọa độ giả (10.8016, 106.7147) |
+| Vị trí GPS | Bắt buộc khi điểm danh (geolocator). Tâm là vị trí điện thoại giảng viên lúc mở, sai số tối đa 50 m; không có thì dùng tọa độ phòng học |
+| Bản đồ điểm danh (giảng viên) | Vòng tròn quanh tâm, chấm xanh trong vòng, đỏ ngoài vòng hoặc vị trí giả lập, kèm số mét; gỡ được lượt đỏ (flutter_map, OpenStreetMap) |
 | Đơn xin nghỉ, ảnh minh chứng (tối đa 3 ảnh) | Chạy, ảnh lấy từ thư viện hoặc camera |
 | Đổi bảng màu, chế độ sáng / tối | Chạy, lưu lại giữa các lần mở app |
 
@@ -39,6 +40,15 @@ Mã có dạng `QRC2|sessionId|slot|chữ ký`:
 - Mã của chu kỳ trước được nhận thêm 5 giây để bù độ trễ.
 - Server kiểm tra theo thứ tự: đúng dạng, buổi tồn tại, có tên trong lớp, buổi đang mở, chưa kết thúc, chữ ký, còn hạn, đúng điện thoại, chưa điểm danh. Mỗi lỗi có một mã riêng (docs/api/error-codes.md).
 - Ở chế độ dữ liệu mẫu, app tự ký bằng khóa sinh ngẫu nhiên mỗi lần mở app.
+
+## Vị trí khi điểm danh
+
+- Giảng viên bấm mở điểm danh: app lấy vị trí điện thoại giảng viên (chờ tối đa 8 giây). Vị trí thật, sai số tối đa 50 m thì làm tâm của buổi. Không lấy được thì tâm là tọa độ phòng học, việc mở điểm danh không bị chặn.
+- Bán kính mặc định bằng bán kính của phòng trong cơ sở dữ liệu (80 m), giảng viên chỉnh trong khoảng 20 đến 300 m trên màn Bản đồ.
+- Sinh viên phải có vị trí mới gửi được điểm danh. App bắt đầu lấy vị trí ngay khi mở màn quét.
+- Một lượt là "trong vòng" khi khoảng cách tới tâm trừ sai số GPS của sinh viên (tối đa 30 m) không vượt bán kính. Lượt ngoài vòng hoặc có vị trí giả lập vẫn được ghi nhận nhưng hiện đỏ trên bản đồ.
+- Gỡ một lượt đỏ: lượt thành vắng và sinh viên không tự quét lại được. Giảng viên hoàn tác được.
+- Khoảng cách luôn tính theo tâm hiện tại: giảng viên dời tâm thì mọi khoảng cách đổi theo. Quy tắc nằm ở `server/src/geo/geo.ts` và `lib/core/location/geo.dart`, sửa một bên thì sửa cả bên kia.
 
 ## Kiến trúc
 

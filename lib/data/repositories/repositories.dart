@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/errors/app_error.dart';
+import '../../core/location/location_service.dart';
 import '../models/app_user.dart';
 import '../models/attendance_record.dart';
 import '../models/class_session.dart';
+import '../models/geofence.dart';
 import '../models/leave_request.dart';
 import '../models/qr_token.dart';
 import '../models/surprise_check.dart';
@@ -81,7 +83,21 @@ abstract class AttendanceRepository {
   Listenable get changes;
   Future<List<AppUser>> roster();
   Future<bool> isOpen(String sessionId);
-  Future<void> setOpen(String sessionId, bool open);
+
+  /// Mở hoặc đóng điểm danh. Khi mở, [anchor] là vị trí điện thoại giảng viên:
+  /// đủ chính xác thì làm tâm, không có thì server dùng tọa độ phòng học.
+  Future<void> setOpen(String sessionId, bool open, {LocationFix? anchor});
+
+  /// Tâm và bán kính hiện tại. Null khi buổi chưa từng mở.
+  Future<Geofence?> geofence(String sessionId);
+
+  /// Dời tâm về [anchor], đưa tâm về phòng học ([useRoom]) hoặc đổi bán kính.
+  Future<Geofence> updateGeofence(
+    String sessionId, {
+    LocationFix? anchor,
+    bool useRoom = false,
+    int? radiusM,
+  });
 
   /// Mã QR hiện tại của buổi đang mở. Bản API lấy từ server, app không giữ khóa ký.
   Future<QrTicket> currentQr(String sessionId);
@@ -92,6 +108,7 @@ abstract class AttendanceRepository {
     required AppUser student,
     required ClassSession session,
     required String token,
+    required LocationFix location,
   });
   Future<List<AttendanceRecord>> forStudent(String studentId);
   Future<List<AttendanceRecord>> forSession(String sessionId);
@@ -104,6 +121,13 @@ abstract class AttendanceRepository {
     required ClassSession session,
     required AppUser student,
     required AttendanceStatus status,
+    required AppUser editor,
+  });
+
+  /// Gỡ lượt điểm danh (thường là lượt ngoài vòng): thành vắng và khóa quét lại.
+  Future<AttendanceRecord> revoke({
+    required ClassSession session,
+    required String studentId,
     required AppUser editor,
   });
 

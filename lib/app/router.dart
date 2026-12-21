@@ -12,6 +12,7 @@ import '../features/profile/view/device_changes_screen.dart';
 import '../features/profile/view/profile_screen.dart';
 import '../features/scan/view/scan_screen.dart';
 import '../features/schedule/view/schedule_screen.dart';
+import '../features/session_qr/view/attendance_map_screen.dart';
 import '../features/session_qr/view/attendees_screen.dart';
 import '../features/session_qr/view/pair_display_screen.dart';
 import '../features/session_qr/view/session_qr_screen.dart';
@@ -87,6 +88,16 @@ GoRouter buildRouter(AuthViewModel auth) {
         parentNavigatorKey: rootKey,
         builder: (context, state) => UserGate(
           builder: (_, u) => AttendeesScreen(
+            sessionId: state.pathParameters['id']!,
+            lecturer: u,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/session/:id/map',
+        parentNavigatorKey: rootKey,
+        builder: (context, state) => UserGate(
+          builder: (_, u) => AttendanceMapScreen(
             sessionId: state.pathParameters['id']!,
             lecturer: u,
           ),

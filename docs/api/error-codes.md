@@ -27,11 +27,17 @@ App chọn tiêu đề và câu báo theo `code` (file `lib/core/errors/app_erro
 | `QR_INVALID` | 400 | Không phải mã QRClass, sai chữ ký, mã của buổi không tồn tại | Mã QR không hợp lệ |
 | `QR_EXPIRED` | 410 | Mã của chu kỳ cũ, quá thời gian ân hạn | Mã đã hết hạn, quét mã đang chiếu |
 | `ALREADY_CHECKED_IN` | 409 | Đã có lượt có mặt hoặc trễ cho buổi này | Bạn đã điểm danh rồi |
+| `LOCATION_REQUIRED` | 400 | Lượt điểm danh không kèm tọa độ hợp lệ | Cần quyền vị trí |
+| `CHECKIN_REVOKED` | 409 | Giảng viên đã gỡ lượt điểm danh của sinh viên ở buổi này | Lượt điểm danh đã bị gỡ |
 | `PAIRING_INVALID` | 404 | Mã ghép trang chiếu sai, đã dùng hoặc hết hạn | Mã ghép không đúng |
 
-Hai mã chỉ có ở phía app, không do server trả:
+Các mã chỉ có ở phía app, không do server trả:
 
 | Mã | Khi nào |
 | --- | --- |
 | `NETWORK_OFFLINE` | Connectivity Plus báo không có mạng, hoặc Dio không kết nối được server |
 | `NETWORK_TIMEOUT` | Quá thời gian chờ (10 giây) sau khi đã thử lại |
+| `LOCATION_OFF` | Điện thoại tắt vị trí (GPS) |
+| `LOCATION_DENIED` | Người dùng từ chối quyền vị trí |
+| `LOCATION_DENIED_FOREVER` | Quyền vị trí bị chặn, phải mở Cài đặt để cấp lại |
+| `LOCATION_TIMEOUT` | GPS không trả vị trí trong 10 giây và không có vị trí nào trong 2 phút gần nhất |

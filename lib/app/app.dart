@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/config/app_config.dart';
+import '../core/location/location_service.dart';
 import '../core/network/network_status.dart';
 import '../core/theme/theme_controller.dart';
 import '../core/utils/clock.dart';
@@ -34,7 +35,7 @@ class QRClassApp extends StatefulWidget {
 
 class _QRClassAppState extends State<QRClassApp> {
   late final AppRepositories _repos =
-      widget.repositories ?? AppRepositories.mock(widget.db);
+      widget.repositories ?? AppRepositories.mock(widget.db, location: FixedLocationService());
   late final AuthViewModel _auth = AuthViewModel(_repos.auth);
   late final NavVisibility _nav = NavVisibility();
   late final Clock _clock = Clock();
@@ -61,6 +62,7 @@ class _QRClassAppState extends State<QRClassApp> {
         Provider<Clock>.value(value: _clock),
         Provider<AppConfig>.value(value: _repos.config),
         ChangeNotifierProvider<NetworkStatus>.value(value: _repos.network),
+        Provider<LocationService>.value(value: _repos.location),
         Provider<AuthRepository>.value(value: _repos.auth),
         Provider<ScheduleRepository>.value(value: _repos.schedule),
         Provider<AttendanceRepository>.value(value: _repos.attendance),

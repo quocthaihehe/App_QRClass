@@ -33,6 +33,8 @@ export const ErrorCode = {
   QR_INVALID: 'QR_INVALID',
   QR_EXPIRED: 'QR_EXPIRED',
   ALREADY_CHECKED_IN: 'ALREADY_CHECKED_IN',
+  LOCATION_REQUIRED: 'LOCATION_REQUIRED',
+  CHECKIN_REVOKED: 'CHECKIN_REVOKED',
 
   PAIRING_INVALID: 'PAIRING_INVALID',
 } as const;
@@ -57,6 +59,8 @@ const defaults: Record<ErrorCode, [HttpStatus, string]> = {
   QR_INVALID: [HttpStatus.BAD_REQUEST, 'Mã QR không hợp lệ.'],
   QR_EXPIRED: [HttpStatus.GONE, 'Mã QR đã hết hạn, hãy quét mã mới.'],
   ALREADY_CHECKED_IN: [HttpStatus.CONFLICT, 'Bạn đã điểm danh buổi này rồi.'],
+  LOCATION_REQUIRED: [HttpStatus.BAD_REQUEST, 'Cần bật vị trí để điểm danh.'],
+  CHECKIN_REVOKED: [HttpStatus.CONFLICT, 'Giảng viên đã gỡ lượt điểm danh của bạn ở buổi này.'],
   PAIRING_INVALID: [HttpStatus.NOT_FOUND, 'Mã ghép không đúng hoặc đã hết hạn.'],
 };
 

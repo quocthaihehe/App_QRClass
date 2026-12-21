@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qrclass/core/config/app_config.dart';
 import 'package:qrclass/core/errors/app_error.dart';
+import 'package:qrclass/core/location/location_service.dart';
 import 'package:qrclass/core/network/api_client.dart';
 import 'package:qrclass/core/network/network_status.dart';
 import 'package:qrclass/core/network/token_store.dart';
@@ -229,6 +230,7 @@ void main() {
           student: AppUser.fromJson(_student),
           session: session,
           token: 'QRC2|MOB301-20261216-1230|1|${'a' * 22}',
+          location: LocationFix(lat: 10.8016, lng: 106.7147, accuracyM: 10, isMock: false, at: DateTime(2026)),
         ),
         throwsA(isA<AttendanceException>()
             .having((e) => e.code, 'code', ErrorCodes.alreadyCheckedIn)),
@@ -287,7 +289,7 @@ void main() {
       });
       expect(r.status, AttendanceStatus.excused);
       expect(r.isEdited, isTrue);
-      expect(r.lat, 0);
+      expect(r.lat, isNull);
     });
   });
 }

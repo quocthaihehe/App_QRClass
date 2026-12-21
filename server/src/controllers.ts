@@ -15,6 +15,7 @@ import {
 } from './common/errors';
 import { addDays, parseDay } from './common/time';
 import { DisplayService } from './display/display.service';
+import { GeoFix } from './geo/geo';
 import { ScheduleService, sessionToJson } from './schedule/schedule.service';
 
 @Controller()
@@ -127,8 +128,19 @@ export class AttendanceController {
   @Roles('lecturer')
   @Post('sessions/:id/open')
   @HttpCode(200)
-  open(@CurrentUser() user: UserRow, @Param('id') id: string) {
-    return this.attendance.open(id, user);
+  open(@CurrentUser() user: UserRow, @Param('id') id: string, @Body() body: unknown) {
+    return this.attendance.open(id, user, optionalFix(body));
+  }
+
+  /** Dời tâm về vị trí giảng viên, đưa về phòng học, hoặc đổi bán kính. */
+  @Roles('lecturer')
+  @Put('sessions/:id/geofence')
+  geofence(@CurrentUser() user: UserRow, @Param('id') id: string, @Body() body: unknown) {
+    return this.attendance.updateGeofence(id, user, {
+      fix: optionalFix(body),
+      useRoom: optionalBool(body, 'useRoom') === true,
+      radiusM: optionalNumber(body, 'radiusM'),
+    });
   }
 
   @Roles('lecturer')
@@ -159,6 +171,17 @@ export class AttendanceController {
     @Body() body: unknown,
   ) {
     return this.attendance.markManual(id, studentId, requireString(body, 'status', 16), user);
+  }
+
+  @Roles('lecturer')
+  @Post('sessions/:id/attendance/:studentId/revoke')
+  @HttpCode(200)
+  revoke(
+    @CurrentUser() user: UserRow,
+    @Param('id') id: string,
+    @Param('studentId') studentId: string,
+  ) {
+    return this.attendance.revoke(id, studentId, user);
   }
 
   @Roles('lecturer')
@@ -215,4 +238,20 @@ export class DisplayController {
   pair(@CurrentUser() user: UserRow, @Param('id') id: string, @Body() body: unknown) {
     return this.displays.pair(id, requireString(body, 'code', 32), user);
   }
+}
+
+/** Vị trí gửi kèm (lat, lng, accuracyM, isMock). Không gửi lat/lng thì trả null. */
+function optionalFix(body: unknown): GeoFix | null {
+  const lat = optionalNumber(body, 'lat');
+  const lng = optionalNumber(body, 'lng');
+  if (lat === null && lng === null) return null;
+  if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    throw new AppError(ErrorCode.VALIDATION_FAILED, 'Tọa độ không hợp lệ.');
+  }
+  return {
+    lat,
+    lng,
+    accuracyM: optionalNumber(body, 'accuracyM'),
+    isMock: optionalBool(body, 'isMock'),
+  };
 }

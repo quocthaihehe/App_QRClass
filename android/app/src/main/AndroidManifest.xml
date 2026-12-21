@@ -6,6 +6,10 @@
     <!-- Quét QR điểm danh và mã ghép trang chiếu. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- Ghi vị trí lúc điểm danh và lấy tâm của buổi từ điện thoại giảng viên. Chỉ dùng khi app đang mở. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <application
         android:label="QRClass"
         android:usesCleartextTraffic="true"

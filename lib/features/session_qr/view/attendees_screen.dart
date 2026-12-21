@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/config/app_config.dart';
+import '../../../core/location/geo.dart';
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -57,7 +58,7 @@ class _AttendeesView extends StatelessWidget {
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 2a0, 32),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
             Row(
               children: [
@@ -69,6 +70,17 @@ class _AttendeesView extends StatelessWidget {
                     height: 42,
                     decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
                     child: Icon(Icons.arrow_back_rounded, color: c.text, size: 22),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Pressable(
+                  onTap: () => context.push('/session/${vm.sessionId}/map'),
+                  scale: 0.9,
+                  child: Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
+                    child: Icon(Icons.map_outlined, color: c.accent, size: 21),
                   ),
                 ),
                 const Spacer(),
@@ -547,11 +559,17 @@ class _StudentRowCard extends StatelessWidget {
     final surp = row.surpriseResponse;
 
     String? subtitle;
-    if (rec != null && rec.isEdited) {
+    if (rec != null && rec.revoked) {
+      subtitle = 'Đã gỡ điểm danh · ${rec.distanceM ?? '?'} m';
+    } else if (rec != null && rec.isEdited) {
       subtitle = 'Sửa bởi ${rec.editedByName} · ${hms(rec.editedAt!)}';
+    } else if (rec != null && rec.isAttended && rec.zone.flagged) {
+      subtitle = '${rec.zone.label} · cách ${rec.distanceM ?? '?'} m';
     } else if (rec != null) {
-      subtitle = 'Quét lúc ${hms(rec.checkedAt)}';
+      subtitle = 'Quét lúc ${hms(rec.checkedAt)}'
+          '${rec.distanceM == null ? '' : ' · ${rec.distanceM} m'}';
     }
+    final flaggedLine = rec != null && !rec.revoked && rec.isAttended && rec.zone.flagged;
 
     return Container(
       decoration: BoxDecoration(
@@ -601,7 +619,7 @@ class _StudentRowCard extends StatelessWidget {
                       subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.body(11, c.muted),
+                      style: AppText.body(11, flaggedLine ? c.danger : c.muted),
                     ),
                   ],
                   if (hasSurprise) ...[

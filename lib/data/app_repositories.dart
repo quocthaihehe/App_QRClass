@@ -1,4 +1,5 @@
 import '../core/config/app_config.dart';
+import '../core/location/location_service.dart';
 import '../core/network/api_client.dart';
 import '../core/network/network_status.dart';
 import '../core/network/token_store.dart';
@@ -14,6 +15,7 @@ class AppRepositories {
   AppRepositories._({
     required this.config,
     required this.network,
+    required this.location,
     required this.auth,
     required this.schedule,
     required this.attendance,
@@ -25,6 +27,7 @@ class AppRepositories {
 
   final AppConfig config;
   final NetworkStatus network;
+  final LocationService location;
   final AuthRepository auth;
   final ScheduleRepository schedule;
   final AttendanceRepository attendance;
@@ -34,9 +37,15 @@ class AppRepositories {
   final RealtimeClient? realtime;
 
   /// Toàn bộ dữ liệu giả trên máy, không cần server.
-  factory AppRepositories.mock(MockDatabase db, {NetworkStatus? network}) => AppRepositories._(
+  factory AppRepositories.mock(
+    MockDatabase db, {
+    NetworkStatus? network,
+    LocationService? location,
+  }) =>
+      AppRepositories._(
         config: const AppConfig.mock(),
         network: network ?? NetworkStatus.alwaysOnline(),
+        location: location ?? DeviceLocationService(),
         auth: MockAuthRepository(db),
         schedule: MockScheduleRepository(db),
         attendance: MockAttendanceRepository(db),
@@ -62,6 +71,7 @@ class AppRepositories {
     return AppRepositories._(
       config: config,
       network: network,
+      location: DeviceLocationService(),
       auth: auth,
       schedule: ApiScheduleRepository(client),
       attendance: ApiAttendanceRepository(client, tokens, realtime),

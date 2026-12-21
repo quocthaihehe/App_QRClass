@@ -54,6 +54,9 @@ void main() {
     if (find.text('Mở điểm danh').evaluate().isNotEmpty) {
       await tester.tap(find.text('Mở điểm danh'));
       await tester.pumpAndSettle();
+      // Mở xong app báo tâm điểm danh bằng thông báo nổi (2,4 giây), che nút "Bảng trực tiếp".
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
     }
 
     // 3. Mở Bảng điểm danh trực tiếp.

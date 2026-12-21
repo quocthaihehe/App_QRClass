@@ -427,3 +427,159 @@ describe('Bước 2: QR do server ký, điểm danh, bảng trực tiếp, trang
     expect(res.text).toContain('QRClass · Màn chiếu');
   });
 });
+
+describe('Bước 3: vị trí GPS, tâm của buổi, gắn cờ và gỡ điểm danh', () => {
+  // Tâm do giảng viên gửi khi mở. 0.00018 độ vĩ ≈ 20 m, 0.002 độ vĩ ≈ 222 m.
+  const CENTER = { lat: 10.802, lng: 106.715 };
+  let session: Json;
+  let gv: string;
+
+  async function ticket(): Promise<string> {
+    return (
+      await request(http)
+        .get(`/sessions/${session.id}/qr`)
+        .set('Authorization', `Bearer ${gv}`)
+        .expect(200)
+    ).body.token;
+  }
+
+  async function checkIn(email: string, device: string, body: Json) {
+    const t = await login(email, device);
+    return request(http)
+      .post('/checkins')
+      .set('Authorization', `Bearer ${t}`)
+      .set('X-Device-Id', device)
+      .send({ token: await ticket(), ...body });
+  }
+
+  beforeAll(async () => {
+    const sv = await login('sv@qrclass.app', 'dev-sv1');
+    const today = day(new Date());
+    const res = await request(http)
+      .get(`/sessions?from=${today}&to=${today}`)
+      .set('Authorization', `Bearer ${sv}`)
+      .expect(200);
+    const now = Date.now();
+    session = res.body.find((s: Json) => Date.parse(s.start) <= now && now < Date.parse(s.end));
+    gv = await login(LECTURER_EMAIL[session.lecturerId]);
+  });
+
+  it('vị trí giảng viên sai số lớn thì giữ tâm cũ hoặc dùng phòng học', async () => {
+    const res = await request(http)
+      .post(`/sessions/${session.id}/open`)
+      .set('Authorization', `Bearer ${gv}`)
+      .send({ ...CENTER, accuracyM: 400, isMock: false })
+      .expect(200);
+    expect(res.body.isOpen).toBe(true);
+    expect(res.body.geofence.source).toBe('room');
+    expect(res.body.geofence.radiusM).toBe(80);
+  });
+
+  it('mở bằng vị trí giảng viên đủ chính xác thì tâm là giảng viên', async () => {
+    const res = await request(http)
+      .post(`/sessions/${session.id}/open`)
+      .set('Authorization', `Bearer ${gv}`)
+      .send({ ...CENTER, accuracyM: 12, isMock: false })
+      .expect(200);
+    expect(res.body.geofence).toMatchObject({ ...CENTER, source: 'lecturer', accuracyM: 12 });
+  });
+
+  it('thiếu vị trí thì không điểm danh được', async () => {
+    const res = await checkIn('sv4@qrclass.app', 'dev-sv4', {});
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('LOCATION_REQUIRED');
+  });
+
+  it('trong vòng: xanh; ngoài vòng: vẫn ghi nhận nhưng gắn cờ; giả lập: gắn cờ', async () => {
+    const inside = await checkIn('sv4@qrclass.app', 'dev-sv4', {
+      lat: CENTER.lat + 0.00018,
+      lng: CENTER.lng,
+      accuracyM: 15,
+      isMock: false,
+    });
+    expect(inside.status).toBe(201);
+    expect(inside.body.zone).toBe('inside');
+    expect(inside.body.distanceM).toBeGreaterThanOrEqual(18);
+    expect(inside.body.distanceM).toBeLessThanOrEqual(22);
+
+    const outside = await checkIn('sv5@qrclass.app', 'dev-sv5', {
+      lat: CENTER.lat + 0.002,
+      lng: CENTER.lng,
+      accuracyM: 10,
+      isMock: false,
+    });
+    expect(outside.status).toBe(201);
+    expect(['present', 'late']).toContain(outside.body.status);
+    expect(outside.body.zone).toBe('outside');
+    expect(outside.body.distanceM).toBeGreaterThan(200);
+
+    const mock = await checkIn('sv6@qrclass.app', 'dev-sv6', {
+      ...CENTER,
+      accuracyM: 3,
+      isMock: true,
+    });
+    expect(mock.status).toBe(201);
+    expect(mock.body.zone).toBe('mock');
+  });
+
+  it('gỡ điểm danh: thành vắng, sinh viên không tự quét lại được, sửa tay thì mở lại', async () => {
+    const revoked = await request(http)
+      .post(`/sessions/${session.id}/attendance/sv5/revoke`)
+      .set('Authorization', `Bearer ${gv}`)
+      .expect(200);
+    expect(revoked.body).toMatchObject({ status: 'absent', revoked: true, zone: 'outside' });
+
+    const again = await checkIn('sv5@qrclass.app', 'dev-sv5', { ...CENTER, accuracyM: 10 });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('CHECKIN_REVOKED');
+
+    const none = await request(http)
+      .post(`/sessions/${session.id}/attendance/sv7/revoke`)
+      .set('Authorization', `Bearer ${gv}`)
+      .expect(404);
+    expect(none.body.error.code).toBe('NOT_FOUND');
+
+    const restored = await request(http)
+      .put(`/sessions/${session.id}/attendance/sv5`)
+      .set('Authorization', `Bearer ${gv}`)
+      .send({ status: 'present' })
+      .expect(200);
+    expect(restored.body.revoked).toBe(false);
+  });
+
+  it('dời tâm và đổi bán kính: khoảng cách tính lại theo tâm mới', async () => {
+    const bad = await request(http)
+      .put(`/sessions/${session.id}/geofence`)
+      .set('Authorization', `Bearer ${gv}`)
+      .send({ ...CENTER, accuracyM: 120 })
+      .expect(400);
+    expect(bad.body.error.code).toBe('VALIDATION_FAILED');
+
+    const moved = await request(http)
+      .put(`/sessions/${session.id}/geofence`)
+      .set('Authorization', `Bearer ${gv}`)
+      .send({ lat: CENTER.lat + 0.002, lng: CENTER.lng, accuracyM: 8, radiusM: 1000 })
+      .expect(200);
+    expect(moved.body.geofence).toMatchObject({ source: 'lecturer', radiusM: 300 });
+
+    const list = await request(http)
+      .get(`/sessions/${session.id}/attendance`)
+      .set('Authorization', `Bearer ${gv}`)
+      .expect(200);
+    const sv5 = list.body.find((r: Json) => r.studentId === 'sv5');
+    expect(sv5.distanceM).toBeLessThan(5);
+    expect(sv5.zone).toBe('inside');
+
+    const room = await request(http)
+      .put(`/sessions/${session.id}/geofence`)
+      .set('Authorization', `Bearer ${gv}`)
+      .send({ useRoom: true })
+      .expect(200);
+    expect(room.body.geofence.source).toBe('room');
+
+    await request(http)
+      .post(`/sessions/${session.id}/close`)
+      .set('Authorization', `Bearer ${gv}`)
+      .expect(200);
+  });
+});

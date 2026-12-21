@@ -26,12 +26,26 @@ class ErrorCodes {
   static const qrInvalid = 'QR_INVALID';
   static const qrExpired = 'QR_EXPIRED';
   static const alreadyCheckedIn = 'ALREADY_CHECKED_IN';
+  static const locationRequired = 'LOCATION_REQUIRED';
+  static const checkinRevoked = 'CHECKIN_REVOKED';
 
   static const pairingInvalid = 'PAIRING_INVALID';
 
   /// Chỉ có ở phía app.
   static const networkOffline = 'NETWORK_OFFLINE';
   static const networkTimeout = 'NETWORK_TIMEOUT';
+  static const locationOff = 'LOCATION_OFF';
+  static const locationDenied = 'LOCATION_DENIED';
+  static const locationDeniedForever = 'LOCATION_DENIED_FOREVER';
+  static const locationTimeout = 'LOCATION_TIMEOUT';
+
+  /// Lỗi vị trí phía máy, xử lý bằng cách mở cài đặt hoặc thử lại.
+  static bool isLocation(String? code) =>
+      code == locationOff ||
+      code == locationDenied ||
+      code == locationDeniedForever ||
+      code == locationTimeout ||
+      code == locationRequired;
   static const unknown = 'UNKNOWN';
 }
 
@@ -104,6 +118,42 @@ ErrorInfo describeError(String code, {String? fallbackMessage}) {
         title: 'Bạn đã điểm danh rồi',
         message: 'Lượt điểm danh của buổi này đã được ghi nhận trước đó.',
         icon: Icons.task_alt_rounded,
+        action: 'Đóng',
+        retryable: false,
+      );
+    case ErrorCodes.locationOff:
+      return const ErrorInfo(
+        title: 'Chưa bật vị trí',
+        message: 'Điểm danh cần ghi lại vị trí của bạn. Bật vị trí (GPS) rồi quét lại.',
+        icon: Icons.location_off_outlined,
+        action: 'Bật vị trí',
+      );
+    case ErrorCodes.locationDenied:
+    case ErrorCodes.locationRequired:
+      return const ErrorInfo(
+        title: 'Cần quyền vị trí',
+        message: 'QRClass chỉ lấy vị trí lúc bạn gửi điểm danh, để giảng viên biết bạn có ở trong lớp.',
+        icon: Icons.location_disabled_outlined,
+        action: 'Cho phép và quét lại',
+      );
+    case ErrorCodes.locationDeniedForever:
+      return const ErrorInfo(
+        title: 'Quyền vị trí đang bị chặn',
+        message: 'Bạn đã chặn quyền vị trí của QRClass. Mở Cài đặt, chọn Quyền, Vị trí, rồi cho phép khi dùng ứng dụng.',
+        icon: Icons.location_disabled_outlined,
+        action: 'Mở cài đặt',
+      );
+    case ErrorCodes.locationTimeout:
+      return const ErrorInfo(
+        title: 'Chưa lấy được vị trí',
+        message: 'GPS chưa bắt được tín hiệu. Đứng gần cửa sổ hoặc ra hành lang rồi quét lại.',
+        icon: Icons.gps_not_fixed_rounded,
+      );
+    case ErrorCodes.checkinRevoked:
+      return const ErrorInfo(
+        title: 'Lượt điểm danh đã bị gỡ',
+        message: 'Giảng viên đã gỡ lượt điểm danh của bạn ở buổi này. Nếu có nhầm lẫn, hãy báo trực tiếp giảng viên.',
+        icon: Icons.person_remove_outlined,
         action: 'Đóng',
         retryable: false,
       );

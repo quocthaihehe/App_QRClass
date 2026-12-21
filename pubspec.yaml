@@ -25,6 +25,10 @@ dependencies:
   mobile_scanner: any
   web_socket_channel: any
   wakelock_plus: any
+  # Bước 3: vị trí GPS khi điểm danh, bản đồ điểm danh cho giảng viên (OpenStreetMap).
+  geolocator: any
+  flutter_map: '>=7.0.0 <10.0.0'
+  latlong2: any
 
 dev_dependencies:
   flutter_test:

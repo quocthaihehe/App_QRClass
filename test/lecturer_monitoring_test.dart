@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:qrclass/core/config/app_config.dart';
+import 'package:qrclass/core/location/location_service.dart';
 import 'package:qrclass/core/network/network_status.dart';
 import 'package:qrclass/core/theme/app_palettes.dart';
 import 'package:qrclass/core/theme/app_theme.dart';
@@ -67,6 +68,7 @@ void main() {
         student: MockSeed.student,
         session: session,
         token: token,
+        location: LocationFix(lat: 10.8016, lng: 106.7147, accuracyM: 10, isMock: false, at: DateTime(2026)),
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
 

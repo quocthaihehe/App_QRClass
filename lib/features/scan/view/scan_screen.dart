@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/config/app_config.dart';
+import '../../../core/location/geo.dart';
+import '../../../core/location/location_service.dart';
 import '../../../core/network/network_status.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -33,6 +35,7 @@ class ScanScreen extends StatelessWidget {
         attendance: ctx.read<AttendanceRepository>(),
         face: ctx.read<FaceRepository>(),
         network: ctx.read<NetworkStatus>(),
+        location: ctx.read<LocationService>(),
       ),
       child: const _ScanView(),
     );
@@ -345,9 +348,11 @@ class _ErrorCard extends StatelessWidget {
           const SizedBox(height: 18),
           AppButton(
             label: info.action,
-            icon: info.retryable ? Icons.qr_code_scanner_rounded : null,
+            icon: vm.errorOpensSettings
+                ? Icons.settings_outlined
+                : (info.retryable ? Icons.qr_code_scanner_rounded : null),
             kind: info.retryable ? AppButtonKind.primary : AppButtonKind.secondary,
-            onTap: vm.reset,
+            onTap: vm.onErrorAction,
           ),
         ],
       ),
@@ -393,6 +398,24 @@ class _SuccessCard extends StatelessWidget {
               '${r.courseName} · ${r.room}',
               style: AppText.body(14, ScanColors.muted),
             ),
+            if (r.zone.flagged) ...[
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.location_searching_rounded, size: 18, color: c.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      r.zone == GeoZone.mock
+                          ? 'Điện thoại báo vị trí giả lập. Giảng viên sẽ xem lại lượt này.'
+                          : 'Vị trí của bạn cách lớp khoảng ${r.distanceM ?? '?'} m, ngoài phạm vi điểm danh. Giảng viên sẽ xem lại lượt này.',
+                      style: AppText.body(13, ScanColors.muted, height: 1.4),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
           const SizedBox(height: 18),
           AppButton(label: 'Xong', onTap: vm.reset),

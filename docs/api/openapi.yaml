@@ -17,7 +17,7 @@ info:
 
     App giảng viên:
     1. Gửi `auth` `{ token }` → nhận `auth.ok`.
-    2. Gửi `watch` `{ sessionId }` → nhận ngay `session.state` `{ sessionId, isOpen }`
+    2. Gửi `watch` `{ sessionId }` → nhận ngay `session.state` `{ sessionId, isOpen, geofence }`
        và `attendance` `{ sessionId, records: AttendanceRecord[] }`.
        Mỗi lần có lượt quét, sửa tay, mở hoặc đóng phiên, server gửi lại hai sự kiện này.
     3. Gửi `unwatch` `{ sessionId }` để ngừng nhận.
@@ -222,9 +222,43 @@ paths:
     post:
       tags: [Điểm danh]
       summary: Mở điểm danh (giảng viên của buổi)
+      description: |
+        Gửi kèm vị trí điện thoại giảng viên nếu có. Vị trí thật, sai số tối đa 50 m thì làm tâm
+        của buổi. Không có thì giữ tâm cũ (mở lại) hoặc dùng tọa độ phòng học (mở lần đầu).
       parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationInput' }
       responses:
         '200': { $ref: '#/components/responses/SessionState' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /sessions/{id}/geofence:
+    put:
+      tags: [Điểm danh]
+      summary: Dời tâm, đưa tâm về phòng học hoặc đổi bán kính (giảng viên)
+      description: |
+        Gửi lat/lng để dời tâm về vị trí giảng viên (phải là vị trí thật, sai số tối đa 50 m),
+        hoặc useRoom = true để dùng tọa độ phòng học. radiusM bị kẹp trong 20 đến 300 m.
+        Bảng trực tiếp nhận lại danh sách với khoảng cách tính theo tâm mới.
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/LocationInput' }
+                - type: object
+                  properties:
+                    useRoom: { type: boolean }
+                    radiusM: { type: number }
+      responses:
+        '200': { $ref: '#/components/responses/SessionState' }
+        '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
 
@@ -289,6 +323,25 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
 
+  /sessions/{id}/attendance/{studentId}/revoke:
+    post:
+      tags: [Điểm danh]
+      summary: Gỡ lượt điểm danh (thường là lượt ngoài vòng)
+      description: |
+        Lượt chuyển thành vắng, revoked = true, tọa độ được giữ để bản đồ vẫn hiện.
+        Sinh viên quét lại sẽ nhận CHECKIN_REVOKED. Giảng viên sửa tay (PUT) thì mở khóa.
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { in: path, name: studentId, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceRecord' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
   /roster:
     get:
       tags: [Điểm danh]
@@ -308,8 +361,9 @@ paths:
       summary: Sinh viên gửi lượt điểm danh
       description: |
         Server kiểm tra theo thứ tự: mã đúng dạng, buổi tồn tại, có tên trong lớp, buổi đang mở,
-        buổi chưa kết thúc, chữ ký đúng, mã còn hạn, đúng điện thoại đã gắn, chưa điểm danh.
-        Các trường vị trí được lưu lại để gắn cờ ở bước sau, hiện chưa dùng để từ chối.
+        buổi chưa kết thúc, chữ ký đúng, mã còn hạn, đúng điện thoại đã gắn, chưa điểm danh,
+        chưa bị gỡ, có vị trí (thiếu thì LOCATION_REQUIRED). Lượt ngoài vòng vẫn được ghi nhận,
+        phản hồi có distanceM và zone để app báo cho sinh viên.
       parameters:
         - in: header
           name: X-Device-Id
@@ -321,11 +375,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [token]
+              required: [token, lat, lng]
               properties:
                 token: { type: string }
-                lat: { type: number, nullable: true }
-                lng: { type: number, nullable: true }
+                lat: { type: number }
+                lng: { type: number }
                 accuracyM: { type: number, nullable: true }
                 isMock: { type: boolean, nullable: true }
       responses:
@@ -441,6 +495,9 @@ components:
             properties:
               sessionId: { type: string }
               isOpen: { type: boolean }
+              geofence:
+                nullable: true
+                allOf: [{ $ref: '#/components/schemas/Geofence' }]
     DeviceChangeResult:
       description: OK
       content:
@@ -507,9 +564,37 @@ components:
         manual: { type: boolean }
         lat: { type: number, nullable: true }
         lng: { type: number, nullable: true }
+        accuracyM: { type: number, nullable: true }
+        isMock: { type: boolean }
+        distanceM:
+          type: integer
+          nullable: true
+          description: Khoảng cách tới tâm hiện tại của buổi, tính lại khi giảng viên dời tâm
+        zone:
+          type: string
+          enum: [inside, outside, mock, unknown]
+          description: |
+            inside khi khoảng cách trừ sai số của sinh viên (tối đa 30 m) không vượt bán kính.
+            mock khi điện thoại báo vị trí giả lập. unknown khi không có tọa độ.
+        revoked: { type: boolean }
         editedById: { type: string, nullable: true }
         editedByName: { type: string, nullable: true }
         editedAt: { type: string, format: date-time, nullable: true }
+    LocationInput:
+      type: object
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+        accuracyM: { type: number, description: Sai số GPS do điện thoại báo (mét) }
+        isMock: { type: boolean, description: Android báo vị trí giả lập }
+    Geofence:
+      type: object
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+        accuracyM: { type: number, nullable: true }
+        source: { type: string, enum: [lecturer, room] }
+        radiusM: { type: integer, example: 80 }
     QrTicket:
       type: object
       properties:

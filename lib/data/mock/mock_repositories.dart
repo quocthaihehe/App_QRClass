@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import '../../core/errors/app_error.dart';
+import '../../core/location/geo.dart';
+import '../../core/location/location_service.dart';
 import '../../core/utils/format.dart';
 import '../models/app_user.dart';
 import '../models/attendance_record.dart';
 import '../models/class_session.dart';
+import '../models/geofence.dart';
 import '../models/leave_request.dart';
 import '../models/qr_token.dart';
 import '../models/surprise_check.dart';
@@ -124,14 +128,85 @@ class MockAttendanceRepository implements AttendanceRepository {
   @override
   Future<bool> isOpen(String sessionId) async => _db.openSessions.contains(sessionId);
 
+  /// Giống server: vị trí giảng viên đủ tin cậy thì làm tâm, không thì giữ tâm cũ
+  /// hoặc dùng tọa độ phòng học.
   @override
-  Future<void> setOpen(String sessionId, bool open) async {
+  Future<void> setOpen(String sessionId, bool open, {LocationFix? anchor}) async {
     if (open) {
       _db.openSessions.add(sessionId);
+      final kept = _db.fences[sessionId];
+      if (_usable(anchor)) {
+        _db.fences[sessionId] = _fenceAt(anchor!, kept?.radiusM ?? MockDatabase.roomRadiusM);
+      } else {
+        _db.fences[sessionId] = kept ?? MockDatabase.roomFence;
+      }
     } else {
       _db.openSessions.remove(sessionId);
     }
     _db.commit();
+  }
+
+  static bool _usable(LocationFix? f) =>
+      f != null && !f.isMock && f.accuracyM >= 0 && f.accuracyM <= Geo.anchorMaxAccuracyM;
+
+  static Geofence _fenceAt(LocationFix f, int radiusM) => Geofence(
+        lat: f.lat,
+        lng: f.lng,
+        accuracyM: f.accuracyM.roundToDouble(),
+        source: AnchorSource.lecturer,
+        radiusM: radiusM,
+      );
+
+  @override
+  Future<Geofence?> geofence(String sessionId) async => _db.fences[sessionId];
+
+  @override
+  Future<Geofence> updateGeofence(
+    String sessionId, {
+    LocationFix? anchor,
+    bool useRoom = false,
+    int? radiusM,
+  }) async {
+    final current = _db.fences[sessionId];
+    if (current == null) {
+      throw const AttendanceException(
+        'Giảng viên chưa mở điểm danh cho lớp này.',
+        code: ErrorCodes.sessionNotOpen,
+      );
+    }
+    final radius = radiusM == null ? current.radiusM : Geo.clampRadius(radiusM);
+    var next = current.copyWith(radiusM: radius);
+    if (anchor != null) {
+      if (!_usable(anchor)) {
+        throw AttendanceException(
+          anchor.isMock
+              ? 'Không dùng được vị trí giả lập làm tâm.'
+              : 'Vị trí chưa đủ chính xác để làm tâm (sai số ${anchor.accuracyM.round()} m). Ra gần cửa sổ rồi thử lại.',
+          code: ErrorCodes.validationFailed,
+        );
+      }
+      next = _fenceAt(anchor, radius);
+    } else if (useRoom) {
+      next = MockDatabase.roomFence.copyWith(radiusM: radius);
+    }
+    _db.fences[sessionId] = next;
+    _db.commit();
+    return next;
+  }
+
+  /// Khoảng cách và vùng tính theo tâm hiện tại của buổi (buổi chưa mở: phòng học).
+  AttendanceRecord _withGeo(AttendanceRecord r) {
+    final f = _db.fences[r.sessionId] ?? MockDatabase.roomFence;
+    final g = Geo.classify(
+      lat: r.lat,
+      lng: r.lng,
+      accuracyM: r.accuracyM,
+      isMock: r.isMock,
+      fenceLat: f.lat,
+      fenceLng: f.lng,
+      radiusM: f.radiusM,
+    );
+    return r.copyWith(distanceM: g.distanceM, zone: g.zone);
   }
 
   @override
@@ -160,6 +235,7 @@ class MockAttendanceRepository implements AttendanceRepository {
     required bool manual,
     AttendanceStatus? forcedStatus,
     AppUser? editor,
+    LocationFix? location,
   }) {
     final status = forcedStatus ??
         (at.isAfter(s.start.add(_lateAfter))
@@ -177,8 +253,10 @@ class MockAttendanceRepository implements AttendanceRepository {
       checkedAt: at,
       status: status,
       manual: manual,
-      lat: MockDatabase.fakeLat,
-      lng: MockDatabase.fakeLng,
+      lat: location?.lat,
+      lng: location?.lng,
+      accuracyM: location?.accuracyM,
+      isMock: location?.isMock ?? false,
       editedById: editor?.id,
       editedByName: editor?.name,
       editedAt: editor == null ? null : at,
@@ -193,7 +271,7 @@ class MockAttendanceRepository implements AttendanceRepository {
       );
 
   List<AttendanceRecord> _sessionRecordsSync(String sessionId) {
-    final list = _db.attendance.where((r) => r.sessionId == sessionId).toList()
+    final list = _db.attendance.where((r) => r.sessionId == sessionId).map(_withGeo).toList()
       ..sort((a, b) => a.checkedAt.compareTo(b.checkedAt));
     return list;
   }
@@ -203,6 +281,7 @@ class MockAttendanceRepository implements AttendanceRepository {
     required AppUser student,
     required ClassSession session,
     required String token,
+    required LocationFix location,
   }) async {
     await Future<void>.delayed(const Duration(milliseconds: 350));
     final now = DateTime.now();
@@ -232,20 +311,26 @@ class MockAttendanceRepository implements AttendanceRepository {
         code: ErrorCodes.alreadyCheckedIn,
       );
     }
-    final rec = _record(student, session, now, manual: false);
     final idx = _indexOf(student.id, session.id);
+    if (idx >= 0 && _db.attendance[idx].revoked) {
+      throw const AttendanceException(
+        'Giảng viên đã gỡ lượt điểm danh của bạn ở buổi này.',
+        code: ErrorCodes.checkinRevoked,
+      );
+    }
+    final rec = _record(student, session, now, manual: false, location: location);
     if (idx >= 0) {
       _db.attendance[idx] = rec;
     } else {
       _db.attendance.add(rec);
     }
     _db.commit();
-    return rec;
+    return _withGeo(rec);
   }
 
   @override
   Future<List<AttendanceRecord>> forStudent(String studentId) async {
-    final list = _db.attendance.where((r) => r.studentId == studentId).toList()
+    final list = _db.attendance.where((r) => r.studentId == studentId).map(_withGeo).toList()
       ..sort((a, b) => b.sessionStart.compareTo(a.sessionStart));
     return list;
   }
@@ -289,6 +374,7 @@ class MockAttendanceRepository implements AttendanceRepository {
       updated = _db.attendance[idx].copyWith(
         status: status,
         manual: true,
+        revoked: false,
         editedById: editor.id,
         editedByName: editor.name,
         editedAt: now,
@@ -306,16 +392,75 @@ class MockAttendanceRepository implements AttendanceRepository {
       _db.attendance.add(updated);
     }
     _db.commit();
-    return updated;
+    return _withGeo(updated);
+  }
+
+  @override
+  Future<AttendanceRecord> revoke({
+    required ClassSession session,
+    required String studentId,
+    required AppUser editor,
+  }) async {
+    final idx = _indexOf(studentId, session.id);
+    if (idx < 0 || !_db.attendance[idx].isAttended) {
+      throw const AttendanceException(
+        'Sinh viên này chưa có lượt điểm danh để gỡ.',
+        code: ErrorCodes.notFound,
+      );
+    }
+    final updated = _db.attendance[idx].copyWith(
+      status: AttendanceStatus.absent,
+      manual: true,
+      revoked: true,
+      editedById: editor.id,
+      editedByName: editor.name,
+      editedAt: DateTime.now(),
+    );
+    _db.attendance[idx] = updated;
+    _db.commit();
+    return _withGeo(updated);
+  }
+
+  final _rng = math.Random();
+
+  /// Vị trí giả quanh tâm cho lượt quét mô phỏng: phần lớn trong vòng,
+  /// khoảng 1/4 ở ngoài để thử bản đồ và nút gỡ.
+  LocationFix _simulatedFix(String sessionId) {
+    final f = _db.fences[sessionId] ?? MockDatabase.roomFence;
+    final outside = _rng.nextInt(4) == 0;
+    final meters = outside
+        ? f.radiusM * (1.4 + _rng.nextDouble() * 1.6)
+        : f.radiusM * 0.7 * math.sqrt(_rng.nextDouble());
+    final angle = _rng.nextDouble() * 2 * math.pi;
+    final dLat = meters * math.cos(angle) / 111195;
+    final dLng = meters * math.sin(angle) / (111195 * math.cos(f.lat * math.pi / 180));
+    return LocationFix(
+      lat: f.lat + dLat,
+      lng: f.lng + dLng,
+      accuracyM: 6 + _rng.nextInt(20).toDouble(),
+      isMock: false,
+      at: DateTime.now(),
+    );
   }
 
   @override
   Future<AppUser?> simulateRandomStudent(ClassSession session) async {
-    final pending =
-        MockSeed.roster.where((u) => !_hasAttended(u.id, session.id)).toList();
+    final pending = MockSeed.roster
+        .where((u) => !_hasAttended(u.id, session.id))
+        .where((u) {
+          final i = _indexOf(u.id, session.id);
+          return i < 0 || !_db.attendance[i].revoked;
+        })
+        .toList();
     if (pending.isEmpty) return null;
     final pick = pending[DateTime.now().microsecondsSinceEpoch % pending.length];
-    final rec = _record(pick, session, DateTime.now(), manual: false);
+    final rec = _record(
+      pick,
+      session,
+      DateTime.now(),
+      manual: false,
+      location: _simulatedFix(session.id),
+    );
     final idx = _indexOf(pick.id, session.id);
     if (idx >= 0) {
       _db.attendance[idx] = rec;

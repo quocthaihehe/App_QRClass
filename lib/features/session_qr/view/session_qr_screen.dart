@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../../../core/location/location_service.dart';
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -31,6 +32,7 @@ class SessionQrScreen extends StatelessWidget {
         schedule: ctx.read<ScheduleRepository>(),
         attendance: ctx.read<AttendanceRepository>(),
         surpriseChecks: ctx.read<SurpriseCheckRepository>(),
+        location: ctx.read<LocationService>(),
       ),
       child: const _SessionQrView(),
     );
@@ -128,6 +130,16 @@ class _SessionQrView extends StatelessWidget {
                         ],
                       ),
                     ),
+                    Pressable(
+                      onTap: () => context.push('/session/${s.id}/map'),
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(color: c.soft, shape: BoxShape.circle),
+                        child: Icon(Icons.map_outlined, size: 20, color: c.accent),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Pressable(
                       onTap: () => context.push('/session/${s.id}/attendees'),
                       child: Container(
@@ -373,7 +385,8 @@ class _ClosedCard extends StatelessWidget {
 
 Future<void> _toggle(BuildContext context, SessionQrViewModel vm) async {
   final error = await vm.toggleOpen();
-  if (error != null && context.mounted) showToast(context, error);
+  final message = error ?? vm.notice;
+  if (message != null && context.mounted) showToast(context, message);
 }
 
 /// Giữ màn hình điện thoại sáng khi đang hiện mã QR dự phòng.

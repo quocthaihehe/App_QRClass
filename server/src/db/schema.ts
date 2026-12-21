@@ -97,4 +97,16 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX display_pairings_code ON display_pairings(code);
   `,
+  // 2: tâm vị trí của buổi (vị trí giảng viên hoặc phòng học) và lượt điểm danh bị giảng viên gỡ.
+  `
+  ALTER TABLE session_state
+    ADD COLUMN anchor_lat        DOUBLE PRECISION,
+    ADD COLUMN anchor_lng        DOUBLE PRECISION,
+    ADD COLUMN anchor_accuracy_m DOUBLE PRECISION,
+    ADD COLUMN anchor_source     TEXT CHECK (anchor_source IN ('lecturer', 'room')),
+    ADD COLUMN radius_m          INTEGER;
+
+  ALTER TABLE attendance
+    ADD COLUMN revoked BOOLEAN NOT NULL DEFAULT false;
+  `,
 ];

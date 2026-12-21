@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../core/errors/app_error.dart';
+import '../../core/location/location_service.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/token_store.dart';
 import '../../core/utils/format.dart';
 import '../models/app_user.dart';
 import '../models/attendance_record.dart';
 import '../models/class_session.dart';
+import '../models/geofence.dart';
 import '../models/qr_token.dart';
 import '../repositories/repositories.dart';
 import 'realtime_client.dart';
@@ -232,11 +234,43 @@ class ApiAttendanceRepository implements AttendanceRepository {
   }
 
   @override
-  Future<void> setOpen(String sessionId, bool open) async {
+  Future<void> setOpen(String sessionId, bool open, {LocationFix? anchor}) async {
     try {
-      await _api.post('/sessions/$sessionId/${open ? 'open' : 'close'}');
+      await _api.post(
+        '/sessions/$sessionId/${open ? 'open' : 'close'}',
+        open && anchor != null ? anchor.toJson() : null,
+      );
       _open[sessionId] = open;
       _changes.ping();
+    } on ApiException catch (e) {
+      throw _wrap(e);
+    }
+  }
+
+  @override
+  Future<Geofence?> geofence(String sessionId) async {
+    try {
+      return Geofence.tryParse(_map(await _api.get('/sessions/$sessionId/state'))['geofence']);
+    } on ApiException catch (e) {
+      throw _wrap(e);
+    }
+  }
+
+  @override
+  Future<Geofence> updateGeofence(
+    String sessionId, {
+    LocationFix? anchor,
+    bool useRoom = false,
+    int? radiusM,
+  }) async {
+    try {
+      final res = _map(await _api.put('/sessions/$sessionId/geofence', {
+        ...?anchor?.toJson(),
+        if (useRoom) 'useRoom': true,
+        'radiusM': ?radiusM,
+      }));
+      _changes.ping();
+      return Geofence.fromJson((res['geofence'] as Map).cast<String, dynamic>());
     } on ApiException catch (e) {
       throw _wrap(e);
     }
@@ -260,15 +294,18 @@ class ApiAttendanceRepository implements AttendanceRepository {
     }
   }
 
-  /// Gửi lượt điểm danh. Vị trí sẽ được thêm ở bước 3 (GPS và gắn cờ).
+  /// Gửi lượt điểm danh kèm vị trí. Server trả khoảng cách tới tâm và vùng (trong/ngoài vòng).
   @override
   Future<AttendanceRecord> checkIn({
     required AppUser student,
     required ClassSession session,
     required String token,
+    required LocationFix location,
   }) async {
     try {
-      final rec = AttendanceRecord.fromJson(_map(await _api.post('/checkins', {'token': token})));
+      final rec = AttendanceRecord.fromJson(
+        _map(await _api.post('/checkins', {'token': token, ...location.toJson()})),
+      );
       _changes.ping();
       return rec;
     } on ApiException catch (e) {
@@ -321,6 +358,23 @@ class ApiAttendanceRepository implements AttendanceRepository {
         '/sessions/${session.id}/attendance/${student.id}',
         {'status': status.name},
       )));
+      _changes.ping();
+      return rec;
+    } on ApiException catch (e) {
+      throw _wrap(e);
+    }
+  }
+
+  @override
+  Future<AttendanceRecord> revoke({
+    required ClassSession session,
+    required String studentId,
+    required AppUser editor,
+  }) async {
+    try {
+      final rec = AttendanceRecord.fromJson(
+        _map(await _api.post('/sessions/${session.id}/attendance/$studentId/revoke')),
+      );
       _changes.ping();
       return rec;
     } on ApiException catch (e) {

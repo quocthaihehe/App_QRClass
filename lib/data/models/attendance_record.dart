@@ -1,3 +1,5 @@
+import '../../core/location/geo.dart';
+
 enum AttendanceStatus { present, late, absent, excused }
 
 extension AttendanceStatusX on AttendanceStatus {
@@ -24,8 +26,13 @@ class AttendanceRecord {
     required this.checkedAt,
     required this.status,
     required this.manual,
-    required this.lat,
-    required this.lng,
+    this.lat,
+    this.lng,
+    this.accuracyM,
+    this.isMock = false,
+    this.distanceM,
+    this.zone = GeoZone.unknown,
+    this.revoked = false,
     this.editedById,
     this.editedByName,
     this.editedAt,
@@ -42,19 +49,33 @@ class AttendanceRecord {
   final DateTime checkedAt;
   final AttendanceStatus status;
   final bool manual;
-  final double lat;
-  final double lng;
+  /// Vị trí lúc quét. Lượt giảng viên sửa tay không có vị trí.
+  final double? lat;
+  final double? lng;
+  final double? accuracyM;
+  final bool isMock;
+
+  /// Khoảng cách tới tâm của buổi, tính bằng mét.
+  final int? distanceM;
+  final GeoZone zone;
+
+  /// Giảng viên đã gỡ lượt này; sinh viên không tự quét lại được.
+  final bool revoked;
   final String? editedById;
   final String? editedByName;
   final DateTime? editedAt;
 
   bool get isAttended => status.isAttended;
   bool get isEdited => editedByName != null && editedAt != null;
+  bool get hasLocation => lat != null && lng != null;
 
   AttendanceRecord copyWith({
     DateTime? checkedAt,
     AttendanceStatus? status,
     bool? manual,
+    int? distanceM,
+    GeoZone? zone,
+    bool? revoked,
     String? editedById,
     String? editedByName,
     DateTime? editedAt,
@@ -73,6 +94,11 @@ class AttendanceRecord {
       manual: manual ?? this.manual,
       lat: lat,
       lng: lng,
+      accuracyM: accuracyM,
+      isMock: isMock,
+      distanceM: distanceM ?? this.distanceM,
+      zone: zone ?? this.zone,
+      revoked: revoked ?? this.revoked,
       editedById: editedById ?? this.editedById,
       editedByName: editedByName ?? this.editedByName,
       editedAt: editedAt ?? this.editedAt,
@@ -93,6 +119,11 @@ class AttendanceRecord {
         'manual': manual,
         'lat': lat,
         'lng': lng,
+        'accuracyM': accuracyM,
+        'isMock': isMock,
+        'distanceM': distanceM,
+        'zone': zone.name,
+        'revoked': revoked,
         'editedById': editedById,
         'editedByName': editedByName,
         'editedAt': editedAt?.toIso8601String(),
@@ -110,9 +141,14 @@ class AttendanceRecord {
         checkedAt: DateTime.parse(j['checkedAt'] as String).toLocal(),
         status: AttendanceStatus.values.byName(j['status'] as String),
         manual: j['manual'] as bool,
-        // Lượt do giảng viên sửa tay trên server không có tọa độ.
-        lat: (j['lat'] as num?)?.toDouble() ?? 0,
-        lng: (j['lng'] as num?)?.toDouble() ?? 0,
+        // Lượt do giảng viên sửa tay không có tọa độ.
+        lat: (j['lat'] as num?)?.toDouble(),
+        lng: (j['lng'] as num?)?.toDouble(),
+        accuracyM: (j['accuracyM'] as num?)?.toDouble(),
+        isMock: j['isMock'] == true,
+        distanceM: (j['distanceM'] as num?)?.round(),
+        zone: GeoZoneX.parse(j['zone']),
+        revoked: j['revoked'] == true,
         editedById: j['editedById'] as String?,
         editedByName: j['editedByName'] as String?,
         editedAt: j['editedAt'] == null ? null : DateTime.parse(j['editedAt'] as String).toLocal(),
