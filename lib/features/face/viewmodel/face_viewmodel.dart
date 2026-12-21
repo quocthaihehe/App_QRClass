@@ -5,8 +5,7 @@ import '../../../data/repositories/repositories.dart';
 
 enum FacePhase { loading, notRegistered, capturing, registered }
 
-/// Đăng ký khuôn mặt (mô phỏng): đi qua 3 bước nhìn thẳng, quay trái, quay phải.
-/// Bản thật sẽ lấy khung hình từ camera và lưu embedding trên máy.
+/// Chụp khuôn mặt, tạo embedding trên thiết bị và đăng ký với backend demo.
 class FaceViewModel extends ChangeNotifier {
   FaceViewModel({required this.user, required FaceRepository face}) : _face = face {
     _init();
@@ -24,6 +23,7 @@ class FaceViewModel extends ChangeNotifier {
 
   FacePhase phase = FacePhase.loading;
   int step = 0;
+  String? error;
 
   Future<void> _init() async {
     final ok = await _face.isRegistered(user.id);
@@ -37,15 +37,17 @@ class FaceViewModel extends ChangeNotifier {
     phase = FacePhase.capturing;
     step = 0;
     notifyListeners();
-    for (var i = 0; i < steps.length; i++) {
-      step = i;
-      notifyListeners();
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    try {
+      await _face.register(user.id);
       if (_disposed) return;
+      phase = await _face.isRegistered(user.id)
+          ? FacePhase.registered : FacePhase.notRegistered;
+      error = null;
+    } catch (e) {
+      if (_disposed) return;
+      phase = FacePhase.notRegistered;
+      error = e.toString();
     }
-    await _face.register(user.id);
-    if (_disposed) return;
-    phase = FacePhase.registered;
     notifyListeners();
   }
 

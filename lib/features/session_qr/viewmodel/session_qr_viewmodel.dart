@@ -7,6 +7,7 @@ import '../../../data/models/app_user.dart';
 import '../../../data/models/class_session.dart';
 import '../../../data/models/qr_token.dart';
 import '../../../data/repositories/repositories.dart';
+import '../../../data/remote/demo_api.dart';
 
 /// Màn QR của giảng viên: mở/đóng điểm danh và sinh mã đổi mỗi 60 giây.
 class SessionQrViewModel extends ChangeNotifier {
@@ -83,12 +84,27 @@ class SessionQrViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _tick() {
+  Future<void> _tick() async {
     if (_disposed) return;
     final now = DateTime.now();
+    if (now.second % 5 == 0 && selected != null) {
+      try { await _refreshCounts(); } catch (_) {}
+      if (_disposed) return;
+    }
     secondsLeft = QrTokenService.secondsLeft(now);
     final s = selected;
-    token = (s != null && isOpen) ? QrTokenService.issue(s.id, now) : '';
+    if (s == null || !isOpen) {
+      token = '';
+    } else if (token.split('|').length < 3 ||
+        token.split('|')[2] != QrTokenService.slotOf(now).toString()) {
+      try {
+        final data = await DemoApi.instance.request('GET', '/sessions/${s.id}/qr');
+        if (_disposed || selected?.id != s.id) return;
+        token = data['token'] as String;
+      } catch (_) {
+        token = '';
+      }
+    }
     notifyListeners();
   }
 

@@ -44,8 +44,8 @@ class _FaceView extends StatelessWidget {
     };
     final String hint = switch (vm.phase) {
       FacePhase.registered => 'Từ giờ mỗi lần điểm danh sẽ được đối chiếu với khuôn mặt này.',
-      FacePhase.capturing => 'Bước ${vm.step + 1}/${FaceViewModel.steps.length}. Giữ yên trong giây lát.',
-      _ => 'Đối chiếu diễn ra ngay trên điện thoại của bạn, ảnh không được gửi đi đâu.',
+      FacePhase.capturing => 'Chụp khuôn mặt và tạo vector đặc trưng trên điện thoại.',
+      _ => 'Ảnh không được gửi lên máy chủ; vector đặc trưng sẽ được mã hóa khi lưu.',
     };
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -142,7 +142,7 @@ class _FaceView extends StatelessWidget {
                 const SizedBox(height: 12),
                 Center(
                   child: Text(
-                    'Bản mô phỏng: chưa dùng camera.',
+                    vm.error ?? 'Đặt một khuôn mặt rõ nét trong khung hình.',
                     style: AppText.body(12, ScanColors.muted),
                   ),
                 ),

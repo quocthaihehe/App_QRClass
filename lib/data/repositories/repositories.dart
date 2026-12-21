@@ -63,6 +63,7 @@ abstract class LeaveRepository {
   Future<LeaveRequest> create({
     required AppUser student,
     required ClassSession session,
+    required String studentName,
     required String reason,
     List<String> attachments = const [],
   });

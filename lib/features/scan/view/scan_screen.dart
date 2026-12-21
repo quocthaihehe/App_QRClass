@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -45,6 +46,29 @@ class _ScanView extends StatefulWidget {
 class _ScanViewState extends State<_ScanView> {
   bool _dialogOpen = false;
 
+  Future<void> _scan(ScanViewModel vm) async {
+    var found = false;
+    final token = await showDialog<String>(
+      context: context,
+      builder: (ctx) => Dialog.fullscreen(
+        child: Scaffold(
+          appBar: AppBar(title: const Text('Quét mã QR'),
+            leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx))),
+          body: MobileScanner(
+            onDetect: (capture) {
+              if (found || capture.barcodes.isEmpty) return;
+              final value = capture.barcodes.first.rawValue;
+              if (value == null) return;
+              found = true;
+              Navigator.pop(ctx, value);
+            },
+          ),
+        ),
+      ),
+    );
+    if (mounted && token != null) await vm.scanToken(token);
+  }
+
   void _askFace(ScanViewModel vm) {
     if (_dialogOpen) return;
     _dialogOpen = true;
@@ -62,13 +86,13 @@ class _ScanViewState extends State<_ScanView> {
             style: AppText.display(20, ScanColors.text),
           ),
           content: Text(
-            'Điểm danh cần xác thực khuôn mặt để tránh điểm danh hộ. Bạn có thể đăng ký ngay, hoặc bỏ qua bước này khi chạy thử.',
+            'Tài khoản chưa có khuôn mặt. Bạn có thể đăng ký ngay hoặc dùng mã QR vừa quét để điểm danh.',
             style: AppText.body(14, ScanColors.muted, height: 1.4),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text('Bỏ qua (thử)', style: AppText.body(14, ScanColors.muted)),
+              child: Text('Điểm danh bằng QR', style: AppText.body(14, ScanColors.muted)),
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(true),
@@ -85,7 +109,7 @@ class _ScanViewState extends State<_ScanView> {
         vm.reset();
         if (mounted) context.push('/face');
       } else if (choice == false) {
-        vm.simulateScan(skipFace: true);
+        vm.continueWithQr();
       } else {
         vm.reset();
       }
@@ -156,14 +180,14 @@ class _ScanViewState extends State<_ScanView> {
                             ],
                             const SizedBox(height: 20),
                             AppButton(
-                              label: 'Mô phỏng quét QR',
+                              label: 'Quét mã QR',
                               icon: Icons.qr_code_scanner_rounded,
                               loading: vm.phase == ScanPhase.verifying,
-                              onTap: vm.simulateScan,
+                              onTap: () => _scan(vm),
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'Camera sẽ được bật ở bản sau. Nút này lấy mã hợp lệ của lớp để thử toàn bộ luồng.',
+                              'Quét mã giảng viên đang hiển thị. Nếu đã đăng ký, bạn sẽ chụp khuôn mặt để xác minh.',
                               textAlign: TextAlign.center,
                               style: AppText.body(12, ScanColors.muted, height: 1.4),
                             ),

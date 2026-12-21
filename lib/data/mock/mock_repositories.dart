@@ -5,8 +5,9 @@ import '../models/app_user.dart';
 import '../models/attendance_record.dart';
 import '../models/class_session.dart';
 import '../models/leave_request.dart';
-import '../models/qr_token.dart';
 import '../repositories/repositories.dart';
+import '../remote/demo_api.dart';
+import '../../features/face/data/face_capture.dart';
 import 'mock_database.dart';
 import 'mock_seed.dart';
 
@@ -22,7 +23,7 @@ class MockAuthRepository implements AuthRepository {
   @override
   AppUser? get currentUser {
     final id = _db.currentUserId;
-    return id == null ? null : MockSeed.userById(id);
+    return id == null || !DemoApi.instance.loggedIn ? null : MockSeed.userById(id);
   }
 
   @override
@@ -31,6 +32,11 @@ class MockAuthRepository implements AuthRepository {
     final e = email.trim().toLowerCase();
     for (final a in MockSeed.accounts) {
       if (a.user.email == e && a.password == password) {
+        try {
+          await DemoApi.instance.login(email, password);
+        } on DemoApiException catch (e) {
+          throw AuthException(e.message);
+        }
         _db.currentUserId = a.user.id;
         _db.commit();
         return a.user;
@@ -41,6 +47,7 @@ class MockAuthRepository implements AuthRepository {
 
   @override
   Future<void> logout() async {
+    DemoApi.instance.logout();
     _db.currentUserId = null;
     _db.commit();
   }
@@ -100,15 +107,22 @@ class MockAttendanceRepository implements AttendanceRepository {
   Future<List<AppUser>> roster() async => MockSeed.roster;
 
   @override
-  Future<bool> isOpen(String sessionId) async => _db.openSessions.contains(sessionId);
+  Future<bool> isOpen(String sessionId) async {
+    final data = await DemoApi.instance.request('GET', '/sessions/$sessionId/state');
+    return data['open'] == true;
+  }
 
   @override
   Future<void> setOpen(String sessionId, bool open) async {
-    if (open) {
-      _db.openSessions.add(sessionId);
-    } else {
-      _db.openSessions.remove(sessionId);
-    }
+    final session = MockSeed.fromId(sessionId);
+    if (session == null) throw const AttendanceException('Không tìm thấy buổi học.');
+    await DemoApi.instance.request('POST', '/sessions/open', {
+      'sessionId': sessionId,
+      'courseName': session.courseName,
+      'startsAt': session.start.toUtc().toIso8601String(),
+      'endsAt': session.end.toUtc().toIso8601String(),
+      'open': open,
+    });
     _db.commit();
   }
 
@@ -142,26 +156,20 @@ class MockAttendanceRepository implements AttendanceRepository {
     required ClassSession session,
     required String token,
   }) async {
-    await Future<void>.delayed(const Duration(milliseconds: 350));
     final now = DateTime.now();
-    if (!_db.openSessions.contains(session.id)) {
-      throw const AttendanceException('Giảng viên chưa mở điểm danh cho lớp này.');
-    }
-    if (session.hasEnded(now)) {
-      throw const AttendanceException('Buổi học đã kết thúc.');
-    }
-    switch (QrTokenService.validate(token, session.id, now)) {
-      case QrCheck.invalid:
-        throw const AttendanceException('Mã QR không hợp lệ.');
-      case QrCheck.expired:
-        throw const AttendanceException('Mã QR đã hết hạn, hãy quét mã mới.');
-      case QrCheck.valid:
-        break;
-    }
-    if (_has(student.id, session.id)) {
-      throw const AttendanceException('Bạn đã điểm danh buổi này rồi.');
+    try {
+      await DemoApi.instance.request('POST', '/attendance', {
+        'token': token,
+        if (FaceCapture.instance.lastVector != null)
+          'embedding': FaceCapture.instance.lastVector,
+      });
+    } on DemoApiException catch (e) {
+      throw AttendanceException(e.message);
+    } finally {
+      FaceCapture.instance.takeVector();
     }
     final rec = _record(student, session, now, manual: false);
+    _db.attendance.removeWhere((r) => r.studentId == student.id && r.sessionId == session.id);
     _db.attendance.add(rec);
     _db.commit();
     return rec;
@@ -176,9 +184,29 @@ class MockAttendanceRepository implements AttendanceRepository {
 
   @override
   Future<List<AttendanceRecord>> forSession(String sessionId) async {
-    final list = _db.attendance.where((r) => r.sessionId == sessionId).toList()
-      ..sort((a, b) => a.checkedAt.compareTo(b.checkedAt));
-    return list;
+    final session = MockSeed.fromId(sessionId);
+    if (session == null) return const [];
+    final rows = await DemoApi.instance.request('GET', '/sessions/$sessionId/attendance') as List;
+    return rows.map((row) {
+      final studentId = row['studentId'] as String;
+      final at = DateTime.parse(row['checkedAt'] as String).toLocal();
+      return AttendanceRecord(
+        id: '$sessionId-$studentId',
+        sessionId: sessionId,
+        studentId: studentId,
+        studentName: MockSeed.userById(studentId)?.name ?? studentId,
+        courseCode: session.courseCode,
+        courseName: session.courseName,
+        room: session.room,
+        sessionStart: session.start,
+        checkedAt: at,
+        status: at.isAfter(session.start.add(_lateAfter))
+            ? AttendanceStatus.late : AttendanceStatus.present,
+        manual: false,
+        lat: 0,
+        lng: 0,
+      );
+    }).toList();
   }
 
   @override
@@ -220,14 +248,23 @@ class MockLeaveRepository implements LeaveRepository {
   Future<LeaveRequest> create({
     required AppUser student,
     required ClassSession session,
+    required String studentName,
     required String reason,
     List<String> attachments = const [],
   }) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final data = await DemoApi.instance.request('POST', '/leaves', {
+      'sessionId': session.id,
+      'lecturerId': session.lecturerId,
+      'courseName': session.courseName,
+      'startsAt': session.start.toUtc().toIso8601String(),
+      'endsAt': session.end.toUtc().toIso8601String(),
+      'studentName': studentName.trim(),
+      'reason': reason.trim(),
+    });
     final req = LeaveRequest(
-      id: newId('leave'),
+      id: data['id'].toString(),
       studentId: student.id,
-      studentName: student.name,
+      studentName: studentName.trim(),
       lecturerId: session.lecturerId,
       sessionId: session.id,
       courseName: session.courseName,
@@ -243,23 +280,27 @@ class MockLeaveRepository implements LeaveRepository {
   }
 
   @override
-  Future<List<LeaveRequest>> forStudent(String studentId) async {
-    return _db.leaves.where((l) => l.studentId == studentId).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-  }
+  Future<List<LeaveRequest>> forStudent(String studentId) => _fromServer();
 
   @override
-  Future<List<LeaveRequest>> forLecturer(String lecturerId) async {
-    return _db.leaves.where((l) => l.lecturerId == lecturerId).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  Future<List<LeaveRequest>> forLecturer(String lecturerId) => _fromServer();
+
+  Future<List<LeaveRequest>> _fromServer() async {
+    final rows = await DemoApi.instance.request('GET', '/leaves') as List;
+    return rows.map((row) {
+      final data = Map<String, dynamic>.from(row as Map);
+      final local = _db.leaves.where((e) => e.id == data['id']).firstOrNull;
+      data['attachments'] = local?.attachments ?? const <String>[];
+      return LeaveRequest.fromJson(data);
+    }).toList();
   }
 
   @override
   Future<void> review(String id, {required bool approved, String? note}) async {
-    final i = _db.leaves.indexWhere((l) => l.id == id);
-    if (i < 0) return;
-    _db.leaves[i] = _db.leaves[i]
-        .review(approved ? LeaveStatus.approved : LeaveStatus.rejected, note: note);
+    await DemoApi.instance.request('POST', '/leaves/review', {
+      'id': id,
+      'approved': approved,
+    });
     _db.commit();
   }
 }
@@ -272,24 +313,27 @@ class MockFaceRepository implements FaceRepository {
   Listenable get changes => _db;
 
   @override
-  Future<bool> isRegistered(String userId) async => _db.faceUsers.contains(userId);
+  Future<bool> isRegistered(String userId) async {
+    final data = await DemoApi.instance.request('GET', '/faces/me');
+    return data['registered'] == true;
+  }
 
   @override
   Future<void> register(String userId) async {
-    _db.faceUsers.add(userId);
+    final vector = await FaceCapture.instance.capture();
+    if (vector == null) return;
+    await DemoApi.instance.request('PUT', '/faces/me', {'embedding': vector});
+    FaceCapture.instance.takeVector();
     _db.commit();
   }
 
-  /// Bản mô phỏng: đã đăng ký thì coi như khớp. Bản thật sẽ so embedding trên máy.
   @override
-  Future<bool> verify(String userId) async {
-    await Future<void>.delayed(const Duration(milliseconds: 1300));
-    return _db.faceUsers.contains(userId);
-  }
+  Future<bool> verify(String userId) async =>
+      await FaceCapture.instance.capture() != null;
 
   @override
   Future<void> reset(String userId) async {
-    _db.faceUsers.remove(userId);
+    await DemoApi.instance.request('DELETE', '/faces/me');
     _db.commit();
   }
 }

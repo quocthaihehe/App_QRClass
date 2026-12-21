@@ -18,6 +18,8 @@ dependencies:
   crypto: any
   image_picker: any
   path_provider: any
+  mobile_scanner: ^7.5.1
+  face_detection_tflite: ^7.0.1
 
 dev_dependencies:
   flutter_test:
