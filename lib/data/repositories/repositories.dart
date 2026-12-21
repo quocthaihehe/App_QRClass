@@ -75,7 +75,6 @@ abstract class LeaveRepository {
 abstract class FaceRepository {
   Listenable get changes;
   Future<bool> isRegistered(String userId);
-  Future<void> register(String userId);
-  Future<bool> verify(String userId);
+  Future<void> register(String userId, List<double> embedding);
   Future<void> reset(String userId);
 }

@@ -1,3 +1,15 @@
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import java.util.Base64
+import javax.imageio.ImageIO
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -46,4 +58,46 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+abstract class GenerateQrclassLauncher : DefaultTask() {
+    @get:InputFile
+    abstract val logoFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val bytes = Base64.getDecoder().decode(logoFile.get().asFile.readText())
+        val source = ImageIO.read(ByteArrayInputStream(bytes))
+            ?: error("Không đọc được ảnh logo QRClass")
+        val sizes = mapOf("mdpi" to 48, "hdpi" to 72, "xhdpi" to 96,
+            "xxhdpi" to 144, "xxxhdpi" to 192)
+        for ((density, size) in sizes) {
+            val output = outputDirectory.get().file("mipmap-$density/qrclass_launcher.png").asFile
+            output.parentFile.mkdirs()
+            val icon = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+            val graphics = icon.createGraphics()
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            graphics.drawImage(source, 0, 0, size, size, null)
+            graphics.dispose()
+            ImageIO.write(icon, "png", output)
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        val task = tasks.register<GenerateQrclassLauncher>(
+            "generate${variant.name.replaceFirstChar { it.uppercase() }}QrclassLauncher"
+        ) {
+            logoFile.set(file("../../assets/app_logo.b64"))
+            outputDirectory.set(layout.buildDirectory.dir("generated/qrclassLauncher/${variant.name}"))
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(
+            task, GenerateQrclassLauncher::outputDirectory
+        )
+    }
 }

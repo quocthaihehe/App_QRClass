@@ -4,7 +4,7 @@
     <application
         android:label="qrclass"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/qrclass_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -4,13 +4,21 @@ Backend Java 17 dùng SQLite. Dữ liệu nằm trong `backend/data/qrclass.db`.
 
 ## Chạy
 
-Trong thư mục `backend`:
+Tại thư mục gốc dự án, mở hai cửa sổ terminal:
 
 ```powershell
-mvn compile exec:java
+.\run-backend.bat
+.\run-frontend.bat
 ```
 
-Mặc định server nghe cổng 8080. Kiểm tra bằng `http://localhost:8080/api/health`.
+Có thể chọn cổng backend và thiết bị cụ thể:
+
+```powershell
+.\run-backend.bat 8081
+.\run-frontend.bat emulator-5554
+```
+
+`run-frontend.bat` tự tìm cổng backend đang hoạt động và chọn thiết bị Android đầu tiên nếu không truyền ID. Backend mặc định nghe cổng 8080. Kiểm tra bằng `http://localhost:8080/api/health`.
 
 Backend chỉ nghe trên máy tính tại `127.0.0.1`, không mở cổng ra mạng LAN. Trên Android emulator, app dùng `http://10.0.2.2:8080`. Với điện thoại cắm USB, chạy `adb reverse tcp:8080 tcp:8080` rồi dùng `--dart-define=API_BASE_URL=http://127.0.0.1:8080`. Bản debug chỉ cho HTTP tới hai địa chỉ loopback này; bản phát hành cần HTTPS.
 

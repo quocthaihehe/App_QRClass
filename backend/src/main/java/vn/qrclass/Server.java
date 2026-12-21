@@ -41,6 +41,7 @@ public final class Server {
         server.createContext("/api/", Server::handle);
         server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.start();
+        Files.writeString(DATA.resolve("server.port"), Integer.toString(port));
         System.out.println("QRClass demo backend: http://127.0.0.1:" + port);
     }
 

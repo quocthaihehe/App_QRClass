@@ -319,17 +319,14 @@ class MockFaceRepository implements FaceRepository {
   }
 
   @override
-  Future<void> register(String userId) async {
-    final vector = await FaceCapture.instance.capture();
-    if (vector == null) return;
-    await DemoApi.instance.request('PUT', '/faces/me', {'embedding': vector});
-    FaceCapture.instance.takeVector();
-    _db.commit();
+  Future<void> register(String userId, List<double> embedding) async {
+    try {
+      await DemoApi.instance.request('PUT', '/faces/me', {'embedding': embedding});
+      _db.commit();
+    } finally {
+      FaceCapture.instance.takeVector();
+    }
   }
-
-  @override
-  Future<bool> verify(String userId) async =>
-      await FaceCapture.instance.capture() != null;
 
   @override
   Future<void> reset(String userId) async {

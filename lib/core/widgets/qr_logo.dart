@@ -1,9 +1,13 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 
-/// Logo: 4 ô vuông, một ô màu nhấn, kèm chữ "qrclass".
+final Future<Uint8List> _logoBytes =
+    rootBundle.loadString('assets/app_logo.b64').then(base64Decode);
+
 class QrLogo extends StatelessWidget {
   const QrLogo({super.key, this.size = 26, this.showWord = true});
 
@@ -13,33 +17,23 @@ class QrLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final cell = size / 2 - 1.5;
-    Widget sq(Color color) => Container(
-          width: cell,
-          height: cell,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(cell * 0.3),
-          ),
-        );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          width: size,
-          height: size,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [sq(c.text), sq(c.accent)],
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [sq(c.text), sq(c.text)],
-              ),
-            ],
+        FutureBuilder<Uint8List>(
+          future: _logoBytes,
+          builder: (context, snapshot) => SizedBox(
+            width: size,
+            height: size,
+            child: snapshot.hasData
+                ? Image.memory(
+                    snapshot.data!,
+                    width: size,
+                    height: size,
+                    fit: BoxFit.contain,
+                    semanticLabel: 'Logo QRClass',
+                  )
+                : const SizedBox.shrink(),
           ),
         ),
         if (showWord) ...[

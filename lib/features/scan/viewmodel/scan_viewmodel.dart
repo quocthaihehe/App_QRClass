@@ -45,7 +45,11 @@ class ScanViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> scanToken(String token, {bool skipFace = false}) async {
+  Future<void> scanToken(
+    String token, {
+    bool skipFace = false,
+    Future<bool> Function()? captureFace,
+  }) async {
     if (phase == ScanPhase.verifying) return;
     _pendingToken = token;
     error = null;
@@ -72,9 +76,12 @@ class ScanViewModel extends ChangeNotifier {
       }
       phase = ScanPhase.verifying;
       notifyListeners();
-      if (!skipFace && !await _face.verify(user.id)) {
-        _fail('Chưa chụp được khuôn mặt, hãy thử lại.');
-        return;
+      if (!skipFace) {
+        final captured = await captureFace?.call() ?? false;
+        if (!captured) {
+          _fail('Chưa chụp được khuôn mặt, hãy thử lại.');
+          return;
+        }
       }
       result = await _attendance.checkIn(student: user, session: s, token: token);
       if (_disposed) return;

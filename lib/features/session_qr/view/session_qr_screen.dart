@@ -50,6 +50,26 @@ class _SessionQrView extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 140),
           children: [
+            Pressable(
+              onTap: () {
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go('/home');
+                }
+              },
+              scale: 0.9,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
+                  child: Icon(Icons.arrow_back_rounded, color: c.text, size: 22),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
             Text('Mã điểm danh', style: AppText.display(32, c.text, spacing: -0.02)),
             const SizedBox(height: 4),
             Text(

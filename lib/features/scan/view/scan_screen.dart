@@ -15,6 +15,7 @@ import '../../../core/widgets/status_chip.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/attendance_record.dart';
 import '../../../data/repositories/repositories.dart';
+import '../../face/data/face_capture.dart';
 import '../viewmodel/scan_viewmodel.dart';
 
 class ScanScreen extends StatelessWidget {
@@ -48,25 +49,41 @@ class _ScanViewState extends State<_ScanView> {
 
   Future<void> _scan(ScanViewModel vm) async {
     var found = false;
-    final token = await showDialog<String>(
-      context: context,
-      builder: (ctx) => Dialog.fullscreen(
-        child: Scaffold(
-          appBar: AppBar(title: const Text('Quét mã QR'),
-            leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx))),
-          body: MobileScanner(
-            onDetect: (capture) {
-              if (found || capture.barcodes.isEmpty) return;
-              final value = capture.barcodes.first.rawValue;
-              if (value == null) return;
-              found = true;
-              Navigator.pop(ctx, value);
-            },
+    final scanner = MobileScannerController();
+    String? token;
+    try {
+      token = await showDialog<String>(
+        context: context,
+        builder: (ctx) => Dialog.fullscreen(
+          child: Scaffold(
+            appBar: AppBar(title: const Text('Quét mã QR'),
+              leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx))),
+            body: MobileScanner(
+              controller: scanner,
+              onDetect: (capture) async {
+                if (found || capture.barcodes.isEmpty) return;
+                final value = capture.barcodes.first.rawValue;
+                if (value == null) return;
+                found = true;
+                await scanner.stop();
+                if (ctx.mounted) Navigator.pop(ctx, value);
+              },
+            ),
           ),
         ),
-      ),
-    );
-    if (mounted && token != null) await vm.scanToken(token);
+      );
+    } finally {
+      await scanner.dispose();
+    }
+    if (mounted && token != null) {
+      await vm.scanToken(
+        token,
+        captureFace: () async {
+          if (!mounted) return false;
+          return await FaceCapture.instance.capture(context) != null;
+        },
+      );
+    }
   }
 
   void _askFace(ScanViewModel vm) {

@@ -11,6 +11,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/repositories/repositories.dart';
+import '../data/face_capture.dart';
 import '../viewmodel/face_viewmodel.dart';
 
 class FaceScreen extends StatelessWidget {
@@ -39,7 +40,7 @@ class _FaceView extends StatelessWidget {
 
     final String title = switch (vm.phase) {
       FacePhase.registered => 'Đã đăng ký khuôn mặt',
-      FacePhase.capturing => FaceViewModel.steps[vm.step],
+      FacePhase.capturing => 'Đang lưu khuôn mặt',
       _ => 'Đăng ký khuôn mặt',
     };
     final String hint = switch (vm.phase) {
@@ -85,7 +86,7 @@ class _FaceView extends StatelessWidget {
                         CustomPaint(
                           size: const Size(270, 270),
                           painter: _StepRing(
-                            doneSteps: done ? 3 : (capturing ? vm.step : 0),
+                            doneSteps: done ? 3 : 0,
                             active: capturing,
                             color: c.accent,
                             track: ScanColors.frame,
@@ -137,7 +138,12 @@ class _FaceView extends StatelessWidget {
                   AppButton(
                     label: capturing ? 'Đang ghi nhận…' : 'Bắt đầu đăng ký',
                     loading: capturing,
-                    onTap: vm.phase == FacePhase.notRegistered ? vm.start : null,
+                    onTap: vm.phase == FacePhase.notRegistered
+                        ? () async {
+                            final vector = await FaceCapture.instance.capture(context);
+                            if (context.mounted && vector != null) await vm.start(vector);
+                          }
+                        : null,
                   ),
                 const SizedBox(height: 12),
                 Center(
