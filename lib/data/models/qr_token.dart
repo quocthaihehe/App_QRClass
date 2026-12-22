@@ -1,45 +1,51 @@
-import 'dart:convert';
+/// Mã QR đang chiếu của một buổi: nội dung mã và thời điểm hết hạn.
+class QrTicket {
+  const QrTicket({
+    required this.token,
+    required this.slotSeconds,
+    required this.expiresAt,
+  });
 
-import 'package:crypto/crypto.dart';
+  factory QrTicket.fromJson(Map<String, dynamic> j) => QrTicket(
+        token: j['token'] as String,
+        slotSeconds: (j['slotSeconds'] as num).toInt(),
+        // Tính theo đồng hồ của máy này, vì giờ điện thoại có thể lệch giờ server.
+        expiresAt: DateTime.now().add(Duration(milliseconds: (j['validForMs'] as num).toInt())),
+      );
 
-enum QrCheck { valid, expired, invalid }
+  final String token;
+  final int slotSeconds;
+  final DateTime expiresAt;
 
-/// Mã QR đổi mỗi 60 giây. Định dạng: QRC1|sessionId|slot|chữ ký (12 ký tự hex).
-/// Bản thật sẽ ký ở server; ở đây ký bằng khoá cố định để chạy offline.
-class QrTokenService {
-  QrTokenService._();
+  int secondsLeft(DateTime now) {
+    final ms = expiresAt.difference(now).inMilliseconds;
+    if (ms <= 0) return 0;
+    return (ms / 1000).ceil();
+  }
+}
 
-  static const int slotSeconds = 60;
-  static const String _secret = 'qrclass-demo-secret-v1';
+/// Định dạng mã dùng chung với server: QRC2|sessionId|slot|chữ ký (22 ký tự base64url).
+class QrFormat {
+  QrFormat._();
 
-  static int _epoch(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;
+  static const prefix = 'QRC2';
 
-  static int slotOf(DateTime t) => _epoch(t) ~/ slotSeconds;
+  /// Nội dung QR ghép trang chiếu: QRCP|6 chữ số.
+  static const pairPrefix = 'QRCP';
 
-  /// Số giây còn lại của mã hiện tại (từ 1 đến 60).
-  static int secondsLeft(DateTime t) => slotSeconds - _epoch(t) % slotSeconds;
+  static bool looksLikeAttendance(String raw) => raw.startsWith('$prefix|');
 
-  static String _sign(String sessionId, int slot) {
-    final h = Hmac(sha256, utf8.encode(_secret));
-    return h.convert(utf8.encode('$sessionId:$slot')).toString().substring(0, 12);
+  /// Lấy id buổi học trong mã, trả null nếu không đúng dạng.
+  static String? sessionIdOf(String raw) {
+    final parts = raw.split('|');
+    if (parts.length != 4 || parts[0] != prefix || parts[1].isEmpty) return null;
+    return parts[1];
   }
 
-  static String issue(String sessionId, DateTime now) {
-    final slot = slotOf(now);
-    return 'QRC1|$sessionId|$slot|${_sign(sessionId, slot)}';
-  }
-
-  static QrCheck validate(String token, String sessionId, DateTime now) {
-    final parts = token.split('|');
-    if (parts.length != 4 || parts[0] != 'QRC1' || parts[1] != sessionId) {
-      return QrCheck.invalid;
-    }
-    final slot = int.tryParse(parts[2]);
-    if (slot == null || parts[3] != _sign(sessionId, slot)) return QrCheck.invalid;
-    final current = slotOf(now);
-    if (slot == current) return QrCheck.valid;
-    // Cho phép mã cũ thêm 5 giây đầu của chu kỳ mới (độ trễ mạng).
-    if (slot == current - 1 && _epoch(now) % slotSeconds < 5) return QrCheck.valid;
-    return QrCheck.expired;
+  /// Lấy 6 chữ số từ QR ghép hoặc từ chuỗi người dùng nhập.
+  static String? pairingCodeOf(String raw) {
+    final text = raw.trim();
+    final body = text.startsWith('$pairPrefix|') ? text.substring(pairPrefix.length + 1) : text;
+    return RegExp(r'^\d{6}$').hasMatch(body) ? body : null;
   }
 }

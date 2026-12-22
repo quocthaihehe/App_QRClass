@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// Bricolage Grotesque cho chữ chính, JetBrains Mono cho giờ giấc.
+/// Font đóng gói sẵn trong assets/fonts: không tải qua mạng, chữ hiện đúng ngay khung hình đầu.
 /// [spacing] tính theo em (ví dụ -0.05 ứng với letter-spacing -0.05em).
 class AppText {
   AppText._();
+
+  static const String fontFamily = 'BricolageGrotesque';
+  static const String monoFamily = 'JetBrainsMono';
 
   static TextStyle display(
     double size,
@@ -13,7 +16,8 @@ class AppText {
     double spacing = 0,
     double? height,
   }) {
-    return GoogleFonts.bricolageGrotesque(
+    return TextStyle(
+      fontFamily: fontFamily,
       fontSize: size,
       fontWeight: weight,
       color: color,
@@ -28,7 +32,8 @@ class AppText {
     FontWeight weight = FontWeight.w500,
     double? height,
   }) {
-    return GoogleFonts.bricolageGrotesque(
+    return TextStyle(
+      fontFamily: fontFamily,
       fontSize: size,
       fontWeight: weight,
       color: color,
@@ -41,7 +46,8 @@ class AppText {
     Color color, {
     FontWeight weight = FontWeight.w500,
   }) {
-    return GoogleFonts.jetBrainsMono(
+    return TextStyle(
+      fontFamily: monoFamily,
       fontSize: size,
       fontWeight: weight,
       color: color,

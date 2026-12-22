@@ -1,0 +1,880 @@
+openapi: 3.0.3
+info:
+  title: QRClass API
+  version: 0.1.0
+  description: |
+    API cho app QRClass (Flutter) và trang chiếu trên laptop.
+
+    - Đăng nhập trả JWT, app gửi kèm `Authorization: Bearer <token>`.
+    - App gửi mã thiết bị trong header `X-Device-Id` (bắt buộc khi điểm danh).
+    - Mọi lỗi có dạng `{ "error": { "code": "...", "message": "..." } }`.
+      Bảng mã lỗi: docs/api/error-codes.md. App chọn câu báo theo `code`.
+    - Thời gian trả về theo ISO 8601 UTC. Ngày gửi lên (`from`, `to`) dạng `yyyy-MM-dd` theo giờ Việt Nam.
+
+    ## WebSocket `/ws`
+
+    Tin nhắn hai chiều dạng `{"event": "...", "data": {...}}`.
+
+    App giảng viên:
+    1. Gửi `auth` `{ token }` → nhận `auth.ok`.
+    2. Gửi `watch` `{ sessionId }` → nhận ngay `session.state` `{ sessionId, isOpen }`
+       và `attendance` `{ sessionId, records: AttendanceRecord[] }`.
+       Mỗi lần có lượt quét, sửa tay, mở hoặc đóng phiên, server gửi lại hai sự kiện này.
+    3. Gửi `unwatch` `{ sessionId }` để ngừng nhận.
+
+    Sau `auth`, cả sinh viên và giảng viên nhận `changed` `{ topic }` khi dữ liệu của mình đổi,
+    rồi tự gọi API để lấy lại. `topic` là `leave`, `surprise`, `requests`,
+    `attendance` hoặc `schedule`.
+    App gửi `ping` mỗi 15 giây, server trả `pong`. Quá 35 giây không nhận được gì thì app nối lại.
+
+    Trang chiếu (`/present`):
+    1. Gọi `POST /displays` để lấy `displayId`, `secret`, `code`.
+    2. Gửi `display` `{ displayId, secret }`.
+    3. Nhận `display.waiting` `{ code }` cho tới khi giảng viên ghép,
+       sau đó `display.paired`, `display.count` `{ attended, roster }`,
+       `display.qr` `{ svg, expiresAt, validForMs, slotSeconds }` mỗi chu kỳ, và `display.closed` khi đóng phiên.
+
+    Lỗi trên WebSocket: sự kiện `error` `{ code, message }`.
+
+    ## Mã QR
+
+    `QRC2|<sessionId>|<slot>|<chữ ký 22 ký tự>`. `slot` = giây epoch / `QR_SLOT_SECONDS` (mặc định 20).
+    Chữ ký là HMAC-SHA256 bằng khóa riêng của từng buổi, khóa chỉ nằm trên server.
+    Mã của chu kỳ trước còn được nhận thêm `QR_GRACE_SECONDS` giây (mặc định 5).
+    Mã ghép trang chiếu có dạng `QRCP|<6 chữ số>`.
+servers:
+  - url: http://localhost:3000
+tags:
+  - name: Hệ thống
+  - name: Đăng nhập và thiết bị
+  - name: Lịch học
+  - name: Điểm danh
+  - name: Khuôn mặt
+  - name: Điểm danh bất ngờ
+  - name: Đơn nghỉ
+  - name: Trang chiếu
+security:
+  - bearer: []
+
+paths:
+  /health:
+    get:
+      tags: [Hệ thống]
+      security: []
+      summary: Kiểm tra server đang chạy
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  time: { type: string, format: date-time }
+
+  /auth/login:
+    post:
+      tags: [Đăng nhập và thiết bị]
+      security: []
+      summary: Đăng nhập
+      description: |
+        Sinh viên bắt buộc gửi `deviceId`. Lần đăng nhập đầu tiên gắn tài khoản với máy đó.
+        Máy khác bị chặn với `DEVICE_MISMATCH`, hoặc `DEVICE_CHANGE_PENDING` nếu đã gửi yêu cầu đổi máy.
+        Giảng viên không bị gắn máy.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, description: Email hoặc mã số, example: sv@qrclass.app }
+                password: { type: string, example: '123456' }
+                deviceId: { type: string, maxLength: 128 }
+      responses:
+        '200':
+          description: Đăng nhập thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accessToken: { type: string }
+                  user: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /me:
+    get:
+      tags: [Đăng nhập và thiết bị]
+      summary: Thông tin người đang đăng nhập
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /auth/device-change:
+    post:
+      tags: [Đăng nhập và thiết bị]
+      security: []
+      summary: Sinh viên gửi yêu cầu đổi điện thoại
+      description: Xác thực bằng email và mật khẩu vì máy mới chưa đăng nhập được.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, deviceId]
+              properties:
+                email: { type: string }
+                password: { type: string }
+                deviceId: { type: string, maxLength: 128 }
+      responses:
+        '201':
+          description: Đã gửi, chờ giảng viên duyệt
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [pending] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /device-changes:
+    get:
+      tags: [Đăng nhập và thiết bị]
+      summary: Giảng viên xem yêu cầu đổi máy của sinh viên các lớp mình dạy
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [pending, approved, rejected], default: pending }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DeviceChange' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /device-changes/{id}/approve:
+    post:
+      tags: [Đăng nhập và thiết bị]
+      summary: Duyệt đổi máy (máy mới được gắn, máy cũ bị chặn)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/DeviceChangeResult' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /device-changes/{id}/reject:
+    post:
+      tags: [Đăng nhập và thiết bị]
+      summary: Từ chối đổi máy
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/DeviceChangeResult' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /sessions:
+    get:
+      tags: [Lịch học]
+      summary: Các buổi học của người dùng trong khoảng ngày
+      description: Sinh viên thấy buổi của môn mình học, giảng viên thấy buổi mình dạy. Tối đa 62 ngày.
+      parameters:
+        - { in: query, name: from, required: true, schema: { type: string, example: '2026-12-15' } }
+        - { in: query, name: to, required: true, schema: { type: string, example: '2026-12-21' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ClassSession' }
+        '400': { $ref: '#/components/responses/Error' }
+
+  /sessions/{id}:
+    get:
+      tags: [Lịch học]
+      summary: Một buổi học theo id
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassSession' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /sessions/{id}/state:
+    get:
+      tags: [Điểm danh]
+      summary: Buổi đang mở hay đóng điểm danh (giảng viên)
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '200': { $ref: '#/components/responses/SessionState' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /sessions/{id}/open:
+    post:
+      tags: [Điểm danh]
+      summary: Mở điểm danh (giảng viên của buổi)
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '200': { $ref: '#/components/responses/SessionState' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /sessions/{id}/close:
+    post:
+      tags: [Điểm danh]
+      summary: Đóng điểm danh
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '200': { $ref: '#/components/responses/SessionState' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /sessions/{id}/qr:
+    get:
+      tags: [Điểm danh]
+      summary: Mã QR hiện tại (màn QR dự phòng trên app giảng viên)
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QrTicket' }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /sessions/{id}/attendance:
+    get:
+      tags: [Điểm danh]
+      summary: Danh sách lượt điểm danh của buổi (giảng viên)
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AttendanceRecord' }
+
+  /sessions/{id}/attendance/{studentId}:
+    put:
+      tags: [Điểm danh]
+      summary: Giảng viên sửa tay trạng thái, lưu người sửa và thời điểm
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { in: path, name: studentId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/AttendanceStatus' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceRecord' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /roster:
+    get:
+      tags: [Điểm danh]
+      summary: Sinh viên các lớp giảng viên đang dạy
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/User' }
+
+  /sessions/{id}/roster:
+    get:
+      tags: [Điểm danh]
+      summary: Danh sách lớp của môn trong buổi này (giảng viên của buổi)
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/User' } }
+  /attendance/counts:
+    get:
+      tags: [Điểm danh]
+      summary: Số có mặt và sĩ số của nhiều buổi (giảng viên)
+      parameters:
+        - { name: ids, in: query, required: true, description: 'Các mã buổi cách nhau bằng dấu phẩy, tối đa 100', schema: { type: string } }
+      responses:
+        '200':
+          description: Buổi của giảng viên khác bị bỏ qua
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    sessionId: { type: string }
+                    attended: { type: integer }
+                    roster: { type: integer }
+  /sessions/{id}/surprise:
+    post:
+      tags: [Điểm danh bất ngờ]
+      summary: Gửi lượt điểm danh bất ngờ 60 giây (giảng viên, trong giờ học)
+      description: Đang có lượt chạy thì trả lại lượt đó.
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurpriseCheck' }
+        '400': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Điểm danh bất ngờ]
+      summary: 5 lượt gần nhất của buổi (giảng viên)
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/SurpriseCheck' } }
+  /surprise:
+    get:
+      tags: [Điểm danh bất ngờ]
+      summary: Sinh viên nhận lượt đang chờ mình xác thực, giảng viên nhận 5 lượt mình gửi gần đây
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/SurpriseCheck' } }
+  /surprise/{id}:
+    get:
+      tags: [Điểm danh bất ngờ]
+      summary: Một lượt. Sinh viên chỉ thấy kết quả của mình
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurpriseCheck' }
+        '404': { $ref: '#/components/responses/Error' }
+  /surprise/{id}/verify:
+    post:
+      tags: [Điểm danh bất ngờ]
+      summary: Sinh viên xác thực khuôn mặt, tối đa 5 lần
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [face]
+              properties:
+                face: { $ref: '#/components/schemas/FaceVector' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SurpriseCheck' }
+        '403': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+  /leaves:
+    get:
+      tags: [Đơn nghỉ]
+      summary: Sinh viên thấy đơn của mình, giảng viên thấy đơn của môn mình dạy
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/LeaveRequest' } }
+    post:
+      tags: [Đơn nghỉ]
+      summary: Gửi đơn (sinh viên)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, reason]
+              properties:
+                sessionId: { type: string }
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                images:
+                  type: array
+                  maxItems: 3
+                  description: Ảnh JPEG, PNG hoặc WebP mã hóa base64, mỗi ảnh tối đa 3 MB
+                  items: { type: string }
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveRequest' }
+        '409': { $ref: '#/components/responses/Error' }
+  /leaves/{id}:
+    delete:
+      tags: [Đơn nghỉ]
+      summary: Sinh viên rút đơn còn đang chờ
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /leaves/{id}/files/{position}:
+    get:
+      tags: [Đơn nghỉ]
+      summary: Ảnh minh chứng, chỉ người gửi và giảng viên của buổi xem được
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - { name: position, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: OK
+          content:
+            image/*: { schema: { type: string, format: binary } }
+        '404': { $ref: '#/components/responses/Error' }
+  /leaves/{id}/approve:
+    post:
+      tags: [Đơn nghỉ]
+      summary: Duyệt. Buổi đó được ghi "có phép" nếu sinh viên chưa có mặt
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /leaves/{id}/reject:
+    post:
+      tags: [Đơn nghỉ]
+      summary: Từ chối, phải kèm lý do
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note: { type: string, maxLength: 300 }
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /checkins/scan:
+    post:
+      tags: [Điểm danh]
+      summary: Bước 1, sinh viên gửi mã QR vừa quét
+      description: |
+        Server kiểm tra theo thứ tự: mã đúng dạng, buổi tồn tại, có tên trong lớp, buổi đang mở,
+        buổi chưa kết thúc, chữ ký đúng, mã còn hạn, đúng điện thoại đã gắn, chưa điểm danh,
+        đã đăng ký khuôn mặt. Đạt thì trả `ticket`, dùng trong `seconds` giây để xác thực khuôn mặt.
+      parameters: [{ $ref: '#/components/parameters/DeviceId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '200':
+          description: Mã hợp lệ, chờ xác thực khuôn mặt
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticket: { type: string }
+                  seconds: { type: integer, example: 60 }
+                  session: { $ref: '#/components/schemas/ClassSession' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+
+  /checkins:
+    post:
+      tags: [Điểm danh]
+      summary: Bước 2, sinh viên gửi khuôn mặt để được ghi nhận
+      description: Giờ điểm danh là giờ quét mã. Mỗi `ticket` được thử khuôn mặt tối đa 5 lần.
+      parameters: [{ $ref: '#/components/parameters/DeviceId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ticket, face]
+              properties:
+                ticket: { type: string }
+                face: { $ref: '#/components/schemas/FaceVector' }
+      responses:
+        '201':
+          description: Đã ghi nhận
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttendanceRecord' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '410': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+
+  /me/face:
+    get:
+      tags: [Khuôn mặt]
+      summary: Sinh viên đã đăng ký khuôn mặt chưa
+      responses:
+        '200': { $ref: '#/components/responses/FaceStatus' }
+    post:
+      tags: [Khuôn mặt]
+      summary: Đăng ký khuôn mặt
+      description: Lần đầu có hiệu lực ngay. Các lần sau tạo yêu cầu chờ giảng viên duyệt.
+      parameters: [{ $ref: '#/components/parameters/DeviceId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [face]
+              properties:
+                face: { $ref: '#/components/schemas/FaceVector' }
+      responses:
+        '201': { $ref: '#/components/responses/FaceStatus' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+
+  /me/face/verify:
+    post:
+      tags: [Khuôn mặt]
+      summary: So khuôn mặt vừa chụp với khuôn mặt đã đăng ký
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [face]
+              properties:
+                face: { $ref: '#/components/schemas/FaceVector' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matched: { type: boolean }
+        '409': { $ref: '#/components/responses/Error' }
+
+  /face-changes:
+    get:
+      tags: [Khuôn mặt]
+      summary: Yêu cầu đổi khuôn mặt đang chờ duyệt của sinh viên lớp mình
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/FaceChange' }
+
+  /face-changes/{id}/approve:
+    post:
+      tags: [Khuôn mặt]
+      summary: Duyệt, khuôn mặt mới thay khuôn mặt cũ
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/DeviceChangeResult' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /face-changes/{id}/reject:
+    post:
+      tags: [Khuôn mặt]
+      summary: Từ chối, giữ khuôn mặt cũ
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/DeviceChangeResult' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /me/attendance:
+    get:
+      tags: [Điểm danh]
+      summary: Lịch sử điểm danh của sinh viên đang đăng nhập
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AttendanceRecord' }
+
+  /present:
+    get:
+      tags: [Trang chiếu]
+      security: []
+      summary: Trang chiếu mở trên laptop cắm máy chiếu
+      responses:
+        '200':
+          description: Trang HTML
+          content:
+            text/html: {}
+
+  /displays:
+    post:
+      tags: [Trang chiếu]
+      security: []
+      summary: Trang chiếu xin mã ghép
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  displayId: { type: string }
+                  secret: { type: string, description: Chỉ trang chiếu giữ, dùng khi nối WebSocket }
+                  code: { type: string, example: '482915' }
+                  pairingSvg: { type: string, description: QR chứa "QRCP|code" dạng SVG }
+                  expiresAt: { type: string, format: date-time }
+                  validForMs: { type: integer, description: Mã ghép còn dùng được bao nhiêu mili giây }
+
+  /sessions/{id}/displays:
+    post:
+      tags: [Trang chiếu]
+      summary: Giảng viên ghép trang chiếu vào buổi học
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: '6 chữ số, hoặc nội dung QR "QRCP|123456"' }
+      responses:
+        '200':
+          description: Đã ghép
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  displayId: { type: string }
+                  sessionId: { type: string }
+        '404': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string }
+    DeviceId:
+      in: header
+      name: X-Device-Id
+      required: true
+      schema: { type: string }
+    SessionId:
+      in: path
+      name: id
+      required: true
+      description: Dạng MÃMÔN-yyyyMMdd-HHmm, ví dụ MOB301-20261216-1230
+      schema: { type: string }
+  responses:
+    Error:
+      description: Lỗi, xem error-codes.md
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    SessionState:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              sessionId: { type: string }
+              isOpen: { type: boolean }
+    FaceStatus:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              registered: { type: boolean }
+              changePending: { type: boolean, description: Có khuôn mặt mới đang chờ duyệt }
+    DeviceChangeResult:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              id: { type: string }
+              status: { type: string, enum: [approved, rejected] }
+  schemas:
+    FaceVector:
+      type: array
+      description: Vector đặc trưng khuôn mặt do điện thoại tính, độ dài 1. Không phải ảnh.
+      minItems: 256
+      maxItems: 256
+      items: { type: number }
+    FaceChange:
+      type: object
+      properties:
+        id: { type: string }
+        studentId: { type: string }
+        studentName: { type: string }
+        studentCode: { type: string }
+        createdAt: { type: string, format: date-time }
+        duplicateOf: { type: string, nullable: true, description: Tên và mã số của tài khoản có khuôn mặt giống như vậy }
+    LeaveRequest:
+      type: object
+      properties:
+        id: { type: string }
+        studentId: { type: string }
+        studentName: { type: string }
+        lecturerId: { type: string }
+        sessionId: { type: string }
+        courseName: { type: string }
+        sessionStart: { type: string, format: date-time }
+        reason: { type: string }
+        status: { type: string, enum: [pending, approved, rejected] }
+        note: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        attachments: { type: array, items: { type: string }, description: Đường dẫn ảnh trên server }
+    SurpriseCheck:
+      type: object
+      properties:
+        id: { type: string }
+        sessionId: { type: string }
+        courseCode: { type: string }
+        courseName: { type: string }
+        room: { type: string }
+        lecturerId: { type: string }
+        lecturerName: { type: string }
+        createdAt: { type: string, format: date-time }
+        durationSeconds: { type: integer, example: 60 }
+        remainingMs: { type: integer, description: Còn bao nhiêu mili giây }
+        responses:
+          type: array
+          items:
+            type: object
+            properties:
+              studentId: { type: string }
+              studentName: { type: string }
+              verifiedAt: { type: string, format: date-time }
+              faceMatched: { type: boolean }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: QR_EXPIRED }
+            message: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string }
+        code: { type: string }
+        role: { type: string, enum: [student, lecturer] }
+        department: { type: string }
+    DeviceChange:
+      type: object
+      properties:
+        id: { type: string }
+        studentId: { type: string }
+        studentName: { type: string }
+        studentCode: { type: string }
+        status: { type: string, enum: [pending, approved, rejected] }
+        createdAt: { type: string, format: date-time }
+    ClassSession:
+      type: object
+      properties:
+        id: { type: string }
+        courseCode: { type: string }
+        courseName: { type: string }
+        room: { type: string }
+        lecturerId: { type: string }
+        lecturerName: { type: string }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        isDemo: { type: boolean, description: Buổi mẫu để thử, không tính vào số buổi }
+    AttendanceStatus:
+      type: string
+      enum: [present, late, absent, excused]
+    AttendanceRecord:
+      type: object
+      properties:
+        id: { type: string }
+        sessionId: { type: string }
+        studentId: { type: string }
+        studentName: { type: string }
+        courseCode: { type: string }
+        courseName: { type: string }
+        room: { type: string }
+        sessionStart: { type: string, format: date-time }
+        checkedAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/AttendanceStatus' }
+        manual: { type: boolean }
+        editedById: { type: string, nullable: true }
+        editedByName: { type: string, nullable: true }
+        editedAt: { type: string, format: date-time, nullable: true }
+        isDemo: { type: boolean }
+    QrTicket:
+      type: object
+      properties:
+        token: { type: string, example: 'QRC2|MOB301-20261216-1230|89123456|Xy3...' }
+        slot: { type: integer }
+        validForMs: { type: integer, description: Mã còn dùng được bao nhiêu mili giây }
+        slotSeconds: { type: integer, example: 20 }
+        expiresAt: { type: string, format: date-time }

@@ -30,7 +30,7 @@ class LeaveRequest {
   final DateTime? reviewedAt;
   final String? note;
 
-  /// Đường dẫn ảnh minh chứng lưu trên máy.
+  /// Đường dẫn ảnh minh chứng: trên server (bản API) hoặc trên máy (trong test).
   final List<String> attachments;
 
   LeaveRequest review(LeaveStatus newStatus, {String? note}) => LeaveRequest(
@@ -72,12 +72,12 @@ class LeaveRequest {
         lecturerId: j['lecturerId'] as String,
         sessionId: j['sessionId'] as String,
         courseName: j['courseName'] as String,
-        sessionStart: DateTime.parse(j['sessionStart'] as String),
+        sessionStart: DateTime.parse(j['sessionStart'] as String).toLocal(),
         reason: j['reason'] as String,
         status: LeaveStatus.values.byName(j['status'] as String),
-        createdAt: DateTime.parse(j['createdAt'] as String),
+        createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
         reviewedAt:
-            j['reviewedAt'] == null ? null : DateTime.parse(j['reviewedAt'] as String),
+            j['reviewedAt'] == null ? null : DateTime.parse(j['reviewedAt'] as String).toLocal(),
         note: j['note'] as String?,
         attachments: ((j['attachments'] as List?) ?? const []).cast<String>(),
       );

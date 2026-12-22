@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QRClass · Màn chiếu</title>
+<style>
+  :root { --ink: #14161A; --muted: #5B616B; --line: #E3E6EB; --accent: #FF5A1F; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #FFFFFF; color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: baseline; justify-content: space-between;
+    padding: 2.2vh 3vw 0; gap: 2vw; }
+  .brand { font-weight: 700; font-size: 2.4vh; letter-spacing: -0.01em; }
+  .brand b { color: var(--accent); }
+  .course { font-size: 2.6vh; color: var(--muted); text-align: right; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5vw;
+    padding: 2vh 3vw; }
+  .qr { height: 66vh; aspect-ratio: 1; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  .side { display: flex; flex-direction: column; gap: 3vh; min-width: 22vw; }
+  .count { font-size: 12vh; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
+  .count small { font-size: 5vh; color: var(--muted); font-weight: 600; }
+  .label { font-size: 2.6vh; color: var(--muted); }
+  .bar { height: 1.2vh; background: var(--line); border-radius: 99px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--ink); width: 100%;
+    transition: width 0.25s linear; }
+  .secs { font: 600 3.4vh ui-monospace, "JetBrains Mono", Consolas, monospace; }
+  .code { font: 700 13vh ui-monospace, "JetBrains Mono", Consolas, monospace;
+    letter-spacing: 0.12em; }
+  .steps { font-size: 2.8vh; line-height: 1.6; color: var(--ink); }
+  .steps li { margin-left: 1.2em; }
+  .state { font-size: 5vh; font-weight: 700; }
+  .hint { font-size: 2.6vh; color: var(--muted); max-width: 46vw; line-height: 1.5; }
+  button { margin-top: 4vh; padding: 1.6vh 3vw; font-size: 2.4vh; font-weight: 600; font-family: inherit; color: var(--ink);
+           background: #FFFFFF; border: 2px solid var(--line); border-radius: 99px; cursor: pointer; }
+  button:hover, button:focus-visible { border-color: var(--accent); }
+  footer { padding: 0 3vw 2vh; font-size: 2vh; color: var(--muted); display: flex;
+    justify-content: space-between; }
+  .dot { display: inline-block; width: 1.1vh; height: 1.1vh; border-radius: 50%;
+    background: #1FA35C; margin-right: 0.6vw; vertical-align: middle; }
+  .dot.off { background: #C9362B; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">QR<b>Class</b></div>
+  <div class="course" id="course"></div>
+</header>
+
+<main id="pairing" hidden>
+  <div class="qr" id="pairQr"></div>
+  <div class="side">
+    <div class="label">Mã ghép màn chiếu</div>
+    <div class="code" id="pairCode">······</div>
+    <ol class="steps">
+      <li>Mở QRClass trên điện thoại giảng viên</li>
+      <li>Vào tab Mã điểm danh, chọn buổi học</li>
+      <li>Bấm "Ghép màn chiếu" và quét mã này</li>
+    </ol>
+  </div>
+</main>
+
+<main id="live" hidden>
+  <div class="qr" id="qr"></div>
+  <div class="side">
+    <div>
+      <div class="count"><span id="attended">0</span><small>/<span id="roster">0</span></small></div>
+      <div class="label">sinh viên đã điểm danh</div>
+    </div>
+    <div>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="secs" id="secs" style="margin-top:1.2vh">--</div>
+      <div class="label">Mã tự đổi theo chu kỳ, ảnh chụp lại sẽ hết hạn.</div>
+    </div>
+  </div>
+</main>
+
+<main id="message" hidden>
+  <div style="text-align:center">
+    <div class="state" id="msgTitle"></div>
+    <p class="hint" id="msgText" style="margin:2vh auto 0"></p>
+    <button id="again" type="button" hidden>Ghép buổi học khác</button>
+  </div>
+</main>
+
+<footer>
+  <span><span class="dot off" id="dot"></span><span id="conn">Đang kết nối</span></span>
+  <span>Không chiếu tên sinh viên lên màn hình này.</span>
+</footer>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const KEY = 'qrclass.display';
+  let ws = null, expiresAt = 0, slotSeconds = 20, retry = 0, codeTimer = 0;
+
+  function show(view) {
+    for (const v of ['pairing', 'live', 'message']) $(v).hidden = v !== view;
+  }
+  function message(title, text, canRepair = false) {
+    $('again').hidden = !canRepair;
+    $('msgTitle').textContent = title;
+    $('msgText').textContent = text;
+    show('message');
+  }
+  function setConn(ok, text) {
+    $('dot').classList.toggle('off', !ok);
+    $('conn').textContent = text;
+  }
+
+  /** Bỏ buổi đang ghép và lấy mã ghép mới, dùng khi laptop chiếu sang buổi học sau. */
+  function repair() {
+    clearTimeout(codeTimer);
+    sessionStorage.removeItem(KEY);
+    $('pairQr').innerHTML = '';
+    expiresAt = 0;
+    retry = 0;
+    if (ws) ws.close(); // onclose sẽ nối lại và tạo mã mới
+  }
+  $('again').addEventListener('click', repair);
+
+  async function newPairing() {
+    const res = await fetch('/displays', { method: 'POST' });
+    if (!res.ok) throw new Error('Không tạo được mã ghép');
+    const p = await res.json();
+    sessionStorage.setItem(KEY, JSON.stringify({ displayId: p.displayId, secret: p.secret }));
+    $('pairQr').innerHTML = p.pairingSvg;
+    $('pairCode').textContent = p.code;
+    $('course').textContent = '';
+    show('pairing');
+    // Mã ghép có hạn: gần hết thì tự lấy mã mới, không để giảng viên quét phải mã chết.
+    clearTimeout(codeTimer);
+    codeTimer = setTimeout(() => { if (!$('pairing').hidden) repair(); }, Math.max(5000, p.validForMs - 15000));
+    return p;
+  }
+
+  function saved() {
+    try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { return null; }
+  }
+
+  async function connect() {
+    let cred = saved();
+    if (!cred) { await newPairing(); cred = saved(); }
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onopen = () => {
+      retry = 0;
+      setConn(true, 'Đã kết nối máy chủ');
+      ws.send(JSON.stringify({ event: 'display', data: cred }));
+    };
+    ws.onmessage = (ev) => {
+      const { event, data } = JSON.parse(ev.data);
+      if (event === 'display.waiting') {
+        $('pairCode').textContent = data.code;
+        if (!$('pairQr').innerHTML) { sessionStorage.removeItem(KEY); ws.close(); return; }
+        show('pairing');
+      } else if (event === 'display.paired') {
+        $('course').textContent = `${data.courseName} · ${data.room}`;
+        if (!data.isOpen) message('Chưa mở điểm danh', 'Mã QR sẽ hiện ngay khi giảng viên mở điểm danh trên điện thoại.', true);
+      } else if (event === 'display.qr') {
+        $('qr').innerHTML = data.svg;
+        expiresAt = Date.now() + data.validForMs;
+        slotSeconds = data.slotSeconds;
+        show('live');
+      } else if (event === 'display.count') {
+        $('attended').textContent = data.attended;
+        $('roster').textContent = data.roster;
+      } else if (event === 'display.closed') {
+        message('Đã đóng điểm danh', 'Giảng viên đã đóng điểm danh cho buổi này.', true);
+      } else if (event === 'error' && data.code === 'PAIRING_INVALID') {
+        sessionStorage.removeItem(KEY);
+        ws.close();
+      }
+    };
+    ws.onclose = () => {
+      setConn(false, 'Mất kết nối, đang thử lại');
+      retry = Math.min(retry + 1, 5);
+      setTimeout(() => connect().catch(fail), 1000 * retry);
+    };
+  }
+
+  function fail(e) {
+    setConn(false, 'Không kết nối được máy chủ');
+    message('Không kết nối được máy chủ', String(e && e.message || e));
+    setTimeout(() => connect().catch(fail), 5000);
+  }
+
+  setInterval(() => {
+    if (!expiresAt) return;
+    const left = Math.max(0, (expiresAt - Date.now()) / 1000);
+    $('secs').textContent = `Còn ${Math.ceil(left)} giây`;
+    $('bar').style.width = `${Math.min(100, (left / slotSeconds) * 100)}%`;
+  }, 250);
+
+  // Giữ màn hình laptop luôn sáng khi trình duyệt hỗ trợ.
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') keepAwake();
+  });
+  keepAwake();
+  connect().catch(fail);
+})();
+</script>
+</body>
+</html>

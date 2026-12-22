@@ -6,7 +6,9 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/load_error.dart';
 import '../../../core/widgets/nav_scroll_listener.dart';
+import '../../../core/widgets/round_icon_button.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../home/widgets/session_tile.dart';
@@ -44,67 +46,83 @@ class _ScheduleView extends StatelessWidget {
     return SafeArea(
       bottom: false,
       child: NavScrollListener(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 140),
-          children: [
-            Text('Lịch học', style: AppText.display(32, c.text, spacing: -0.02)),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                _RoundButton(icon: Icons.chevron_left_rounded, onTap: () => vm.shiftWeek(-1)),
-                const SizedBox(width: 8),
-                _RoundButton(icon: Icons.chevron_right_rounded, onTap: () => vm.shiftWeek(1)),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(
-                    '${dm(vm.weekStart)} - ${dm(vm.weekEnd)}',
-                    style: AppText.mono(14, c.text, weight: FontWeight.w600),
+        child: RefreshIndicator(
+          onRefresh: vm.load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 140),
+            children: [
+              Text('Lịch học', style: AppText.display(32, c.text, spacing: -0.02)),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  RoundIconButton(
+                    icon: Icons.chevron_left_rounded,
+                    label: 'Tuần trước',
+                    onTap: () => vm.shiftWeek(-1),
                   ),
-                ),
-                if (!vm.isThisWeek)
-                  Pressable(
-                    onTap: vm.goToThisWeek,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                      decoration: BoxDecoration(
-                        color: c.soft,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text(
-                        'Tuần này',
-                        style: AppText.body(13, c.accent, weight: FontWeight.w600),
-                      ),
+                  const SizedBox(width: 8),
+                  RoundIconButton(
+                    icon: Icons.chevron_right_rounded,
+                    label: 'Tuần sau',
+                    onTap: () => vm.shiftWeek(1),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      '${dm(vm.weekStart)} - ${dm(vm.weekEnd)}',
+                      style: AppText.mono(14, c.text, weight: FontWeight.w600),
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            if (vm.loading)
-              const SizedBox(height: 120)
-            else if (vm.days.isEmpty)
-              const EmptyState(
-                icon: Icons.event_available_outlined,
-                title: 'Tuần này không có lớp',
-                message: 'Dùng hai nút mũi tên để xem tuần khác.',
-              )
-            else
-              for (final entry in vm.days) ...[
-                _DayLabel(day: entry.key),
-                const SizedBox(height: 10),
-                for (final s in entry.value) ...[
-                  SessionTile(
-                    session: s,
-                    dim: s.hasEnded(now),
-                    chip: isStudent
-                        ? studentChip(s, vm.checkedIn[s.id] ?? false, now)
-                        : lecturerChip(s, vm.counts[s.id] ?? 0, vm.rosterSize, now),
-                    onTap: () => showSessionDetail(context, s, vm.user),
-                  ),
+                  if (!vm.isThisWeek)
+                    Pressable(
+                      onTap: vm.goToThisWeek,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: c.soft,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          'Tuần này',
+                          style: AppText.body(13, c.accent, weight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              if (vm.hasData && vm.loadError != null)
+                StaleNotice(message: vm.loadError!, onRetry: vm.load),
+              if (vm.loading)
+                const LoadingView()
+              else if (!vm.hasData)
+                LoadErrorView(message: vm.loadError ?? '', onRetry: vm.load)
+              else if (vm.days.isEmpty)
+                const EmptyState(
+                  icon: Icons.event_available_outlined,
+                  title: 'Tuần này không có lớp',
+                  message: 'Dùng hai nút mũi tên để xem tuần khác.',
+                )
+              else
+                for (final entry in vm.days) ...[
+                  _DayLabel(day: entry.key),
+                  const SizedBox(height: 10),
+                  for (final s in entry.value) ...[
+                    SessionTile(
+                      session: s,
+                      dim: s.hasEnded(now),
+                      chip: isStudent
+                          ? studentChip(s, vm.statuses[s.id], now)
+                          : lecturerChip(s, vm.counts[s.id], now),
+                      onTap: () => showSessionDetail(context, s, vm.user),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   const SizedBox(height: 10),
                 ],
-                const SizedBox(height: 10),
-              ],
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -133,28 +151,6 @@ class _DayLabel extends StatelessWidget {
           Text('Hôm nay', style: AppText.body(12, c.accent, weight: FontWeight.w600)),
         ],
       ],
-    );
-  }
-}
-
-class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.icon, required this.onTap});
-
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Pressable(
-      onTap: onTap,
-      scale: 0.9,
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
-        child: Icon(icon, color: c.text, size: 22),
-      ),
     );
   }
 }

@@ -5,6 +5,7 @@ import '../../../data/repositories/repositories.dart';
 
 class ProfileViewModel extends ChangeNotifier {
   ProfileViewModel({required this.user, required FaceRepository face}) : _face = face {
+    if (user.role != UserRole.student) return;
     _face.changes.addListener(load);
     load();
   }
@@ -13,13 +14,16 @@ class ProfileViewModel extends ChangeNotifier {
   final FaceRepository _face;
   bool _disposed = false;
 
-  bool faceRegistered = false;
+  /// Null khi chưa hỏi được server.
+  FaceStatus? faceStatus;
 
   Future<void> load() async {
-    final ok = await _face.isRegistered(user.id);
-    if (_disposed) return;
-    faceRegistered = ok;
-    notifyListeners();
+    try {
+      faceStatus = await _face.status(user.id);
+    } on AttendanceException {
+      return;
+    }
+    if (!_disposed) notifyListeners();
   }
 
   @override

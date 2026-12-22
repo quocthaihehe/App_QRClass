@@ -1,17 +1,35 @@
-import 'package:flutter/animation.dart';
+import 'package:flutter/material.dart';
 
-/// Thời lượng và đường cong dùng chung, không đặt số trực tiếp trong widget.
+/// App chỉ giữ hai chuyển động: đổi trang và thanh điều hướng trượt ẩn/hiện.
+/// Cả hai chỉ dời vị trí, không làm mờ hay đổi độ trong suốt, nên GPU không phải vẽ lại nội dung.
 class Motion {
   Motion._();
 
-  static const Curve spring = Cubic(0.34, 1.56, 0.64, 1);
-  static const Curve dot = Cubic(0.34, 1.8, 0.64, 1);
   static const Curve standard = Curves.easeOutCubic;
+  static const Duration page = Duration(milliseconds: 180);
+  static const Duration navSlide = Duration(milliseconds: 160);
+}
 
-  static const Duration press = Duration(milliseconds: 120);
-  static const Duration color = Duration(milliseconds: 260);
-  static const Duration dotMove = Duration(milliseconds: 380);
-  static const Duration qrCell = Duration(milliseconds: 480);
-  static const Duration theme = Duration(milliseconds: 300);
-  static const Duration navSlide = Duration(milliseconds: 320);
+/// Trang mới trượt từ phải vào, trang cũ đứng yên.
+class QuickSlideTransitionsBuilder extends PageTransitionsBuilder {
+  const QuickSlideTransitionsBuilder();
+
+  static final Animatable<Offset> _slide = Tween<Offset>(
+    begin: const Offset(1, 0),
+    end: Offset.zero,
+  ).chain(CurveTween(curve: Motion.standard));
+
+  @override
+  Duration get transitionDuration => Motion.page;
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return SlideTransition(position: animation.drive(_slide), child: child);
+  }
 }

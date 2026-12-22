@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qrclass/data/models/qr_token.dart';
+
+import 'support/qr_token_service.dart';
 
 void main() {
   group('QrTokenService', () {

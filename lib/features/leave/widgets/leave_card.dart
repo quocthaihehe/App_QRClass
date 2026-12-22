@@ -16,6 +16,8 @@ class LeaveCard extends StatelessWidget {
     required this.showStudent,
     this.onApprove,
     this.onReject,
+    this.onCancel,
+    this.busy = false,
   });
 
   final LeaveRequest request;
@@ -23,10 +25,15 @@ class LeaveCard extends StatelessWidget {
   final VoidCallback? onApprove;
   final VoidCallback? onReject;
 
+  /// Sinh viên rút đơn.
+  final VoidCallback? onCancel;
+  final bool busy;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final r = request;
+    final pending = r.status == LeaveStatus.pending;
     final (String label, ChipTone tone) = switch (r.status) {
       LeaveStatus.pending => ('Chờ duyệt', ChipTone.warning),
       LeaveStatus.approved => ('Đã duyệt', ChipTone.success),
@@ -94,7 +101,17 @@ class LeaveCard extends StatelessWidget {
               child: Text('GV: ${r.note}', style: AppText.body(13, c.muted, height: 1.4)),
             ),
           ],
-          if (onApprove != null && onReject != null) ...[
+          if (pending && onCancel != null) ...[
+            const SizedBox(height: 14),
+            AppButton(
+              label: 'Rút đơn',
+              height: 46,
+              kind: AppButtonKind.danger,
+              loading: busy,
+              onTap: onCancel,
+            ),
+          ],
+          if (pending && onApprove != null && onReject != null) ...[
             const SizedBox(height: 14),
             Row(
               children: [
@@ -103,12 +120,12 @@ class LeaveCard extends StatelessWidget {
                     label: 'Từ chối',
                     height: 46,
                     kind: AppButtonKind.danger,
-                    onTap: onReject,
+                    onTap: busy ? null : onReject,
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: AppButton(label: 'Duyệt', height: 46, onTap: onApprove),
+                  child: AppButton(label: 'Duyệt', height: 46, loading: busy, onTap: onApprove),
                 ),
               ],
             ),

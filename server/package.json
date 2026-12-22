@@ -1,0 +1,54 @@
+{
+  "name": "qrclass-server",
+  "version": "0.1.0",
+  "description": "QRClass API: đăng nhập, lịch, điểm danh, QR do server ký, trang chiếu",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --disable-warning=ExperimentalWarning dist/main.js",
+    "start:dev": "npm run setup && node --disable-warning=ExperimentalWarning --env-file=.env -r ts-node/register src/main.ts",
+    "test": "jest --runInBand",
+    "start:local": "npm run setup && npm run build && node --disable-warning=ExperimentalWarning --env-file=.env dist/main.js",
+    "setup": "node scripts/setup-env.js",
+    "import": "npm run -s setup && npm run -s build && node --disable-warning=ExperimentalWarning --env-file=.env dist/import/cli.js"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@nestjs/common": "^11.2.13",
+    "@nestjs/core": "^11.2.13",
+    "@nestjs/jwt": "^11.0.2",
+    "@nestjs/platform-express": "^11.2.13",
+    "bcryptjs": "^3.0.3",
+    "express": "^5.2.1",
+    "fflate": "^0.8.4",
+    "qrcode": "^1.5.4",
+    "read-excel-file": "^9.3.32",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.20.8",
+    "@types/qrcode": "^1.5.6",
+    "@types/supertest": "^7.2.1",
+    "@types/ws": "^8.18.2",
+    "jest": "^29.7.0",
+    "supertest": "^7.3.2",
+    "ts-jest": "^29.4.15",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3"
+  },
+  "private": true,
+  "jest": {
+    "preset": "ts-jest",
+    "testEnvironment": "node",
+    "roots": [
+      "<rootDir>/test"
+    ],
+    "testTimeout": 20000
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

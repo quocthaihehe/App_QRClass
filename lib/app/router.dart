@@ -8,13 +8,16 @@ import '../features/face/view/face_screen.dart';
 import '../features/history/view/history_screen.dart';
 import '../features/home/view/home_screen.dart';
 import '../features/leave/view/leave_screen.dart';
+import '../features/profile/view/device_changes_screen.dart';
 import '../features/profile/view/profile_screen.dart';
 import '../features/scan/view/scan_screen.dart';
 import '../features/schedule/view/schedule_screen.dart';
 import '../features/session_qr/view/attendees_screen.dart';
+import '../features/session_qr/view/pair_display_screen.dart';
 import '../features/session_qr/view/session_qr_screen.dart';
 import '../features/shell/view/shell_screen.dart';
 import '../features/shell/view/user_gate.dart';
+import '../features/surprise/view/surprise_verify_screen.dart';
 
 GoRouter buildRouter(AuthViewModel auth) {
   final rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -82,8 +85,32 @@ GoRouter buildRouter(AuthViewModel auth) {
       GoRoute(
         path: '/session/:id/attendees',
         parentNavigatorKey: rootKey,
-        builder: (context, state) =>
-            AttendeesScreen(sessionId: state.pathParameters['id']!),
+        builder: (context, state) => UserGate(
+          builder: (_, u) => AttendeesScreen(
+            sessionId: state.pathParameters['id']!,
+            lecturer: u,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/session/:id/pair',
+        parentNavigatorKey: rootKey,
+        builder: (context, state) => PairDisplayScreen(sessionId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/device-changes',
+        parentNavigatorKey: rootKey,
+        builder: (context, state) => const DeviceChangesScreen(),
+      ),
+      GoRoute(
+        path: '/surprise/:id',
+        parentNavigatorKey: rootKey,
+        builder: (context, state) => UserGate(
+          builder: (_, u) => SurpriseVerifyScreen(
+            checkId: state.pathParameters['id']!,
+            user: u,
+          ),
+        ),
       ),
     ],
   );

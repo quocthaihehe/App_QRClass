@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../core/utils/format.dart';
+import '../../../core/viewmodel/load_view_model.dart';
 import '../../../data/models/app_user.dart';
+import '../../../data/models/attendance_record.dart';
 import '../../../data/models/class_session.dart';
 import '../../../data/repositories/repositories.dart';
 
-class ScheduleViewModel extends ChangeNotifier {
+/// Lịch một tuần. Mỗi lần xem chỉ hỏi server hai lần: lịch cả tuần, rồi tình trạng điểm danh.
+class ScheduleViewModel extends LoadViewModel {
   ScheduleViewModel({
     required this.user,
     required ScheduleRepository schedule,
@@ -21,70 +24,49 @@ class ScheduleViewModel extends ChangeNotifier {
   final ScheduleRepository _schedule;
   final AttendanceRepository _attendance;
   late final Listenable _merged;
-  bool _disposed = false;
 
   DateTime weekStart = mondayOf(DateTime.now());
   List<MapEntry<DateTime, List<ClassSession>>> days = const [];
-  Map<String, bool> checkedIn = {};
-  Map<String, int> counts = {};
-  int rosterSize = 0;
-  bool loading = true;
+  Map<String, AttendanceStatus> statuses = const {};
+  Map<String, SessionCount> counts = const {};
 
   bool get isThisWeek => sameDay(weekStart, mondayOf(DateTime.now()));
   DateTime get weekEnd => addDays(weekStart, 6);
 
-  void shiftWeek(int delta) {
-    weekStart = addDays(weekStart, 7 * delta);
-    notifyListeners();
-    load();
+  void shiftWeek(int delta) => _goTo(addDays(weekStart, 7 * delta));
+
+  void goToThisWeek() => _goTo(mondayOf(DateTime.now()));
+
+  void _goTo(DateTime monday) {
+    weekStart = monday;
+    days = const [];
+    startOver();
   }
 
-  void goToThisWeek() {
-    weekStart = mondayOf(DateTime.now());
-    notifyListeners();
-    load();
-  }
-
-  Future<void> load() async {
+  @override
+  Future<bool> fetch() async {
     final start = weekStart;
-    final result = <MapEntry<DateTime, List<ClassSession>>>[];
-    final checked = <String, bool>{};
-    final cnt = <String, int>{};
-    var roster = rosterSize;
-
-    Set<String> done = <String>{};
+    final sessions = await _schedule.sessionsBetween(start, addDays(start, 6), user);
+    var mine = const <String, AttendanceStatus>{};
+    var cnt = const <String, SessionCount>{};
     if (user.role == UserRole.student) {
-      done = (await _attendance.forStudent(user.id)).map((e) => e.sessionId).toSet();
+      mine = {for (final r in await _attendance.forStudent(user.id)) r.sessionId: r.status};
     } else {
-      roster = (await _attendance.roster()).length;
+      cnt = await _attendance.counts([for (final s in sessions) s.id]);
     }
-
-    for (var i = 0; i < 7; i++) {
-      final day = addDays(start, i);
-      final list = await _schedule.sessionsOn(day, user);
-      if (list.isEmpty) continue;
-      result.add(MapEntry(day, list));
-      for (final s in list) {
-        if (user.role == UserRole.student) {
-          checked[s.id] = done.contains(s.id);
-        } else {
-          cnt[s.id] = (await _attendance.forSession(s.id)).length;
-        }
-      }
+    if (start != weekStart) return false;
+    final byDay = <DateTime, List<ClassSession>>{};
+    for (final s in sessions) {
+      byDay.putIfAbsent(dateOnly(s.start), () => []).add(s);
     }
-
-    if (_disposed || start != weekStart) return;
-    days = result;
-    checkedIn = checked;
+    days = byDay.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+    statuses = mine;
     counts = cnt;
-    rosterSize = roster;
-    loading = false;
-    notifyListeners();
+    return true;
   }
 
   @override
   void dispose() {
-    _disposed = true;
     _merged.removeListener(load);
     super.dispose();
   }

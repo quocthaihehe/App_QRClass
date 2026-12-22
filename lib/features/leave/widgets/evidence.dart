@@ -1,17 +1,19 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../data/repositories/repositories.dart';
 
 const int kMaxEvidence = 3;
 
-/// Chọn ảnh từ thư viện hoặc chụp mới, rồi chép vào thư mục riêng của app
-/// để ảnh không biến mất khi bộ nhớ đệm bị dọn. Trả về null nếu người dùng huỷ.
+/// Chọn ảnh từ thư viện hoặc chụp mới, thu nhỏ còn tối đa 1600 điểm mỗi chiều.
+/// Trả về null nếu người dùng huỷ, ném lỗi nếu app không được cấp quyền.
 Future<String?> pickEvidence(BuildContext context) async {
   final source = await showModalBottomSheet<ImageSource>(
     context: context,
@@ -66,38 +68,104 @@ Future<String?> pickEvidence(BuildContext context) async {
     },
   );
   if (source == null) return null;
-  try {
-    final picked = await ImagePicker().pickImage(
-      source: source,
-      maxWidth: 1600,
-      imageQuality: 85,
+  final picked = await ImagePicker().pickImage(
+    source: source,
+    maxWidth: 1600,
+    maxHeight: 1600,
+    imageQuality: 80,
+  );
+  return picked?.path;
+}
+
+/// Một ảnh minh chứng. [local] là ảnh vừa chọn trên máy, còn lại lấy qua [LeaveRepository]
+/// vì ảnh trên server cần phiên đăng nhập.
+class EvidenceImage extends StatefulWidget {
+  const EvidenceImage({
+    super.key,
+    required this.path,
+    required this.local,
+    required this.fit,
+    required this.cacheWidth,
+  });
+
+  final String path;
+  final bool local;
+  final BoxFit fit;
+
+  /// Giải mã nhỏ lại: ảnh 12 MP gốc chiếm khoảng 48 MB bộ nhớ.
+  final int cacheWidth;
+
+  @override
+  State<EvidenceImage> createState() => _EvidenceImageState();
+}
+
+class _EvidenceImageState extends State<EvidenceImage> {
+  Future<Uint8List>? _data;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(EvidenceImage old) {
+    super.didUpdateWidget(old);
+    if (old.path != widget.path || old.local != widget.local) _load();
+  }
+
+  void _load() {
+    _data = widget.local ? null : context.read<LeaveRepository>().attachment(widget.path);
+  }
+
+  Widget _broken(BuildContext context) => ColoredBox(
+        color: context.colors.bg,
+        child: Center(child: Icon(Icons.broken_image_outlined, color: context.colors.muted)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.local) {
+      return Image.file(
+        File(widget.path),
+        fit: widget.fit,
+        cacheWidth: widget.cacheWidth,
+        errorBuilder: (context, _, _) => _broken(context),
+      );
+    }
+    return FutureBuilder<Uint8List>(
+      future: _data,
+      builder: (context, snap) {
+        final data = snap.data;
+        if (snap.hasError) return _broken(context);
+        if (data == null) return ColoredBox(color: context.colors.bg);
+        return Image.memory(
+          data,
+          fit: widget.fit,
+          cacheWidth: widget.cacheWidth,
+          gaplessPlayback: true,
+          errorBuilder: (context, _, _) => _broken(context),
+        );
+      },
     );
-    if (picked == null) return null;
-    final dir = await getApplicationDocumentsDirectory();
-    final folder = Directory('${dir.path}${Platform.pathSeparator}evidence');
-    if (!await folder.exists()) await folder.create(recursive: true);
-    final name = 'ev_${DateTime.now().microsecondsSinceEpoch}.jpg';
-    final saved = await File(picked.path).copy('${folder.path}${Platform.pathSeparator}$name');
-    return saved.path;
-  } catch (_) {
-    return null;
   }
 }
 
 /// Xem ảnh toàn màn hình, có thể phóng to bằng hai ngón.
-void showEvidenceViewer(BuildContext context, List<String> paths, int index) {
+void showEvidenceViewer(BuildContext context, List<String> paths, int index, {bool local = false}) {
   showDialog<void>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.88),
-    builder: (ctx) => _EvidenceViewer(paths: paths, initial: index),
+    builder: (ctx) => _EvidenceViewer(paths: paths, initial: index, local: local),
   );
 }
 
 class _EvidenceViewer extends StatefulWidget {
-  const _EvidenceViewer({required this.paths, required this.initial});
+  const _EvidenceViewer({required this.paths, required this.initial, required this.local});
 
   final List<String> paths;
   final int initial;
+  final bool local;
 
   @override
   State<_EvidenceViewer> createState() => _EvidenceViewerState();
@@ -128,14 +196,11 @@ class _EvidenceViewerState extends State<_EvidenceViewer> {
               child: InteractiveViewer(
                 maxScale: 4,
                 child: Center(
-                  child: Image.file(
-                    File(widget.paths[i]),
+                  child: EvidenceImage(
+                    path: widget.paths[i],
+                    local: widget.local,
                     fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.broken_image_outlined,
-                      color: Colors.white54,
-                      size: 48,
-                    ),
+                    cacheWidth: 1600,
                   ),
                 ),
               ),
@@ -149,9 +214,10 @@ class _EvidenceViewerState extends State<_EvidenceViewer> {
                   Pressable(
                     onTap: () => Navigator.of(context).pop(),
                     scale: 0.9,
+                    label: 'Đóng',
                     child: Container(
-                      width: 42,
-                      height: 42,
+                      width: 44,
+                      height: 44,
                       decoration: const BoxDecoration(
                         color: Color(0x33FFFFFF),
                         shape: BoxShape.circle,
@@ -183,12 +249,14 @@ class EvidenceThumb extends StatelessWidget {
     required this.onTap,
     this.onRemove,
     this.size = 72,
+    this.local = false,
   });
 
   final String path;
   final VoidCallback onTap;
   final VoidCallback? onRemove;
   final double size;
+  final bool local;
 
   @override
   Widget build(BuildContext context) {
@@ -203,17 +271,10 @@ class EvidenceThumb extends StatelessWidget {
             child: Pressable(
               onTap: onTap,
               scale: 0.95,
+              label: 'Xem ảnh minh chứng',
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(18),
-                child: Image.file(
-                  File(path),
-                  fit: BoxFit.cover,
-                  cacheWidth: 220,
-                  errorBuilder: (_, __, ___) => Container(
-                    color: c.bg,
-                    child: Icon(Icons.broken_image_outlined, color: c.muted),
-                  ),
-                ),
+                child: EvidenceImage(path: path, local: local, fit: BoxFit.cover, cacheWidth: 220),
               ),
             ),
           ),
@@ -224,6 +285,7 @@ class EvidenceThumb extends StatelessWidget {
               child: Pressable(
                 onTap: onRemove,
                 scale: 0.85,
+                label: 'Bỏ ảnh này',
                 child: Container(
                   width: 24,
                   height: 24,
@@ -308,7 +370,8 @@ class EvidencePicker extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 3, right: 12),
                   child: EvidenceThumb(
                     path: paths[i],
-                    onTap: () => showEvidenceViewer(context, paths, i),
+                    local: true,
+                    onTap: () => showEvidenceViewer(context, paths, i, local: true),
                     onRemove: () => onRemove(i),
                   ),
                 ),

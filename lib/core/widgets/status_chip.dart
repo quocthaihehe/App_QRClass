@@ -1,9 +1,19 @@
 import 'package:flutter/material.dart';
 
+import '../../data/models/attendance_record.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 
 enum ChipTone { success, warning, danger, neutral, accent }
+
+extension AttendanceStatusTone on AttendanceStatus {
+  ChipTone get tone => switch (this) {
+        AttendanceStatus.present => ChipTone.success,
+        AttendanceStatus.late => ChipTone.warning,
+        AttendanceStatus.excused => ChipTone.accent,
+        AttendanceStatus.absent => ChipTone.danger,
+      };
+}
 
 class StatusChip extends StatelessWidget {
   const StatusChip({super.key, required this.label, this.tone = ChipTone.neutral});

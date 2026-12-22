@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/errors/app_error.dart';
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/load_error.dart';
 import '../../../core/widgets/toast.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/class_session.dart';
@@ -54,6 +57,7 @@ class _LeaveFormState extends State<_LeaveForm> {
   final List<String> _photos = [];
   bool _loading = true;
   bool _submitting = false;
+  String? _loadError;
   String? _error;
 
   @override
@@ -70,20 +74,33 @@ class _LeaveFormState extends State<_LeaveForm> {
   }
 
   Future<void> _load() async {
-    final list = await widget.schedule.upcoming(widget.user, DateTime.now(), days: 10);
     final init = widget.initial;
-    if (init != null && !list.any((s) => s.id == init.id)) list.insert(0, init);
-    if (!mounted) return;
-    setState(() {
+    try {
+      final list = await widget.schedule.upcoming(widget.user, DateTime.now(), days: 10);
+      if (init != null && !list.any((s) => s.id == init.id)) list.insert(0, init);
       _sessions = list;
-      _loading = false;
-    });
+      _loadError = null;
+    } on RepositoryException catch (e) {
+      // Đã chọn sẵn buổi thì vẫn viết đơn được, có mạng rồi gửi.
+      if (init != null) {
+        _sessions = [init];
+      } else {
+        _loadError = describeLoadError(e);
+      }
+    }
+    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _addPhoto() async {
     FocusScope.of(context).unfocus();
-    final path = await pickEvidence(context);
-    if (path != null && mounted) setState(() => _photos.add(path));
+    try {
+      final path = await pickEvidence(context);
+      if (path != null && mounted) setState(() => _photos.add(path));
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Chưa lấy được ảnh. Kiểm tra quyền máy ảnh và thư viện ảnh của app.');
+      }
+    }
   }
 
   Future<void> _submit() async {
@@ -103,13 +120,21 @@ class _LeaveFormState extends State<_LeaveForm> {
       _submitting = true;
       _error = null;
     });
-    await widget.leaves.create(
-      student: widget.user,
-      session: picked,
-      reason: _reason.text,
-      attachments: List<String>.of(_photos),
-    );
-    if (mounted) Navigator.of(context).pop(true);
+    try {
+      await widget.leaves.create(
+        student: widget.user,
+        session: picked,
+        reason: _reason.text,
+        attachments: List<String>.of(_photos),
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on RepositoryException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = describeLoadError(e);
+      });
+    }
   }
 
   @override
@@ -132,22 +157,35 @@ class _LeaveFormState extends State<_LeaveForm> {
             Text('Chọn buổi học và ghi lý do.', style: AppText.body(14, c.muted)),
             const SizedBox(height: 16),
             if (_loading)
-              const SizedBox(height: 80)
+              const LoadingView()
+            else if (_loadError != null)
+              LoadErrorView(
+                message: _loadError!,
+                onRetry: () {
+                  setState(() => _loading = true);
+                  _load();
+                },
+              )
+            else if (_sessions.isEmpty)
+              const EmptyState(
+                icon: Icons.event_available_outlined,
+                title: 'Không có buổi học nào sắp tới',
+                message: 'Trong 10 ngày tới bạn không có lớp.',
+              )
             else
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 230),
                 child: ListView.separated(
                   shrinkWrap: true,
                   itemCount: _sessions.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, i) {
                     final s = _sessions[i];
                     final selected = s.id == _selectedId;
                     return Pressable(
                       onTap: () => setState(() => _selectedId = s.id),
                       scale: 0.98,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
+                      child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                         decoration: BoxDecoration(
                           color: selected ? c.soft : c.bg,
@@ -191,6 +229,7 @@ class _LeaveFormState extends State<_LeaveForm> {
               controller: _reason,
               minLines: 3,
               maxLines: 4,
+              maxLength: 500,
               textCapitalization: TextCapitalization.sentences,
               style: AppText.body(15, c.text),
               decoration: InputDecoration(
@@ -209,7 +248,11 @@ class _LeaveFormState extends State<_LeaveForm> {
               Text(_error!, style: AppText.body(13, c.danger)),
             ],
             const SizedBox(height: 16),
-            AppButton(label: 'Gửi đơn', loading: _submitting, onTap: _submit),
+            AppButton(
+              label: 'Gửi đơn',
+              loading: _submitting,
+              onTap: _loading || _sessions.isEmpty ? null : _submit,
+            ),
           ],
         ),
       ),
