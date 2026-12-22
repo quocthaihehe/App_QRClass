@@ -39,6 +39,13 @@ class AuthViewModel extends ChangeNotifier {
   }
 
   Future<bool> login(String email, String password) async {
+    if (_loading) return false;
+    if (email.trim().isEmpty || password.isEmpty) {
+      _error = 'Nhập email hoặc mã số và mật khẩu.';
+      _errorCode = null;
+      notifyListeners();
+      return false;
+    }
     _loading = true;
     _error = null;
     _errorCode = null;
@@ -52,6 +59,14 @@ class AuthViewModel extends ChangeNotifier {
     } on AuthException catch (e) {
       _error = _messageFor(e);
       _errorCode = e.code;
+      _loading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      // Lỗi ngoài dự kiến (bộ nhớ an toàn, dữ liệu lạ): không để nút đăng nhập quay mãi.
+      debugPrint('Đăng nhập lỗi: $e');
+      _error = 'Có lỗi khi đăng nhập, hãy thử lại.';
+      _errorCode = ErrorCodes.unknown;
       _loading = false;
       notifyListeners();
       return false;
@@ -84,14 +99,6 @@ class AuthViewModel extends ChangeNotifier {
 
   Future<void> logout() async {
     await _repo.logout();
-    _user = null;
-    _error = null;
-    _errorCode = null;
-    notifyListeners();
-  }
-
-  Future<void> resetDemoData() async {
-    await _repo.resetDemoData();
     _user = null;
     _error = null;
     _errorCode = null;

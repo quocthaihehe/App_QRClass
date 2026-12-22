@@ -4,18 +4,18 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:qrclass/core/config/app_config.dart';
-import 'package:qrclass/core/location/location_service.dart';
 import 'package:qrclass/core/network/network_status.dart';
 import 'package:qrclass/core/theme/app_palettes.dart';
 import 'package:qrclass/core/theme/app_theme.dart';
-import 'package:qrclass/data/mock/mock_database.dart';
-import 'package:qrclass/data/mock/mock_repositories.dart';
-import 'package:qrclass/data/mock/mock_seed.dart';
+import 'support/mock_app.dart';
+import 'support/mock_database.dart';
+import 'support/mock_repositories.dart';
+import 'support/mock_seed.dart';
 import 'package:qrclass/data/models/attendance_record.dart';
 import 'package:qrclass/data/models/class_session.dart';
-import 'package:qrclass/data/models/qr_token.dart';
 import 'package:qrclass/data/models/surprise_check.dart';
 import 'package:qrclass/data/repositories/repositories.dart';
+import 'package:qrclass/features/face/face_capture.dart';
 import 'package:qrclass/features/session_qr/view/attendees_screen.dart';
 import 'package:qrclass/features/session_qr/viewmodel/attendees_viewmodel.dart';
 import 'package:qrclass/features/surprise/view/surprise_verify_screen.dart';
@@ -63,12 +63,14 @@ void main() {
       expect(emissions.length, 1);
       expect(emissions.first, isEmpty);
 
-      final token = QrTokenService.issue(session.id, DateTime.now());
       await attendanceRepo.checkIn(
         student: MockSeed.student,
-        session: session,
-        token: token,
-        location: LocationFix(lat: 10.8016, lng: 106.7147, accuracyM: 10, isMock: false, at: DateTime(2026)),
+        pass: CheckInPass(
+          ticket: 'luot-1',
+          session: session,
+          expiresAt: DateTime.now().add(const Duration(seconds: 60)),
+        ),
+        face: const [],
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
@@ -160,6 +162,7 @@ void main() {
       final emitted = <SurpriseCheck?>[];
       final sub = surpriseRepo.watchSessionCheck(session.id).listen(emitted.add);
 
+      await faceRepo.register(MockSeed.student.id, const []);
       final check = await surpriseRepo.trigger(
         session: session,
         lecturer: MockSeed.lecturer,
@@ -172,7 +175,7 @@ void main() {
       final updated = await surpriseRepo.submitVerification(
         checkId: check.id,
         student: MockSeed.student,
-        faceMatched: true,
+        face: const [],
       );
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
@@ -194,7 +197,7 @@ void main() {
         () => surpriseRepo.submitVerification(
           checkId: check.id,
           student: MockSeed.student,
-          faceMatched: true,
+          face: const [],
         ),
         throwsA(isA<AttendanceException>()),
       );
@@ -205,12 +208,13 @@ void main() {
     Widget wrap(Widget child) {
       return MultiProvider(
         providers: [
-          Provider<AppConfig>.value(value: const AppConfig.mock()),
+          Provider<AppConfig>.value(value: const AppConfig(apiBaseUrl: 'http://test')),
           ChangeNotifierProvider<NetworkStatus>(create: (_) => NetworkStatus.alwaysOnline()),
           Provider<ScheduleRepository>.value(value: scheduleRepo),
           Provider<AttendanceRepository>.value(value: attendanceRepo),
           Provider<SurpriseCheckRepository>.value(value: surpriseRepo),
           Provider<FaceRepository>.value(value: faceRepo),
+          Provider<FaceCapture>.value(value: const MockFaceCapture()),
         ],
         child: MaterialApp(
           theme: buildAppTheme(AppPalettes.orange, Brightness.light),
@@ -248,7 +252,7 @@ void main() {
     testWidgets('SurpriseVerifyScreen cho phép sinh viên xác thực khuôn mặt trong 60s',
         (tester) async {
       final session = _testSession();
-      await faceRepo.register(MockSeed.student.id);
+      await faceRepo.register(MockSeed.student.id, const []);
       final check = await surpriseRepo.trigger(
         session: session,
         lecturer: MockSeed.lecturer,

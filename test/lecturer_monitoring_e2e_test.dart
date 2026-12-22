@@ -1,21 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:qrclass/app/app.dart';
 import 'package:qrclass/core/theme/theme_controller.dart';
 import 'package:qrclass/core/widgets/nav_icons.dart';
-import 'package:qrclass/data/mock/mock_database.dart';
-import 'package:qrclass/data/mock/mock_seed.dart';
+import 'package:qrclass/data/repositories/repositories.dart';
 import 'package:qrclass/features/profile/view/profile_screen.dart';
 import 'package:qrclass/features/session_qr/view/attendees_screen.dart';
 
-void main() {
-  setUpAll(() {
-    GoogleFonts.config.allowRuntimeFetching = false;
-  });
+import 'support/mock_app.dart';
+import 'support/mock_database.dart';
+import 'support/mock_seed.dart';
 
+void main() {
   testWidgets(
       'Luồng đầy đủ: Giảng viên mở lớp -> Điểm danh trực tiếp -> Sửa nhanh -> Gửi điểm danh bất ngờ 60s -> Sinh viên xác thực mặt',
       (tester) async {
@@ -29,7 +27,8 @@ void main() {
     final db = MockDatabase.open(prefs);
     final theme = ThemeController(prefs);
 
-    await tester.pumpWidget(QRClassApp(db: db, theme: theme));
+    final repos = mockRepositories(db);
+    await tester.pumpWidget(QRClassApp(theme: theme, repositories: repos));
     await tester.pumpAndSettle();
 
     // 1. Đăng nhập tài khoản Giảng viên mẫu.
@@ -54,9 +53,6 @@ void main() {
     if (find.text('Mở điểm danh').evaluate().isNotEmpty) {
       await tester.tap(find.text('Mở điểm danh'));
       await tester.pumpAndSettle();
-      // Mở xong app báo tâm điểm danh bằng thông báo nổi (2,4 giây), che nút "Bảng trực tiếp".
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
     }
 
     // 3. Mở Bảng điểm danh trực tiếp.
@@ -71,22 +67,25 @@ void main() {
         )
         .first;
 
-    // Giả lập 1 lượt quét mới qua luồng trực tiếp.
-    await tester.scrollUntilVisible(
-      find.text('Giả lập 1 sinh viên quét (WebSocket)'),
-      300,
-      scrollable: attendeesScrollable,
+    // Một sinh viên điểm danh từ điện thoại khác, bảng phải đổi theo.
+    final sessionId = tester.widget<AttendeesScreen>(find.byType(AttendeesScreen)).sessionId;
+    final classmate = MockSeed.classmates.first;
+    await repos.attendance.checkIn(
+      student: classmate,
+      pass: CheckInPass(
+        ticket: 'luot-1',
+        session: MockSeed.fromId(sessionId)!,
+        expiresAt: DateTime.now().add(const Duration(seconds: 60)),
+      ),
+      face: const [],
     );
-    await tester.ensureVisible(find.text('Giả lập 1 sinh viên quét (WebSocket)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Giả lập 1 sinh viên quét (WebSocket)'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('vừa điểm danh'), findsOneWidget);
+    expect(find.text('1/${MockSeed.roster.length} có mặt'), findsOneWidget);
 
-    // Cuộn lên lại đầu danh sách để sửa trạng thái cho sinh viên đầu tiên (Nguyễn Quốc Thái).
+    // Sửa trạng thái cho sinh viên đầu danh sách (Nguyễn Quốc Thái).
     await tester.scrollUntilVisible(
       find.text(MockSeed.student.name),
-      -300,
+      300,
       scrollable: attendeesScrollable,
     );
     await tester.ensureVisible(find.text(MockSeed.student.name));
@@ -110,7 +109,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Gửi giữa giờ (60s)'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Đang chạy ('), findsOneWidget);
+    expect(find.text('Đang chờ sinh viên xác thực'), findsOneWidget);
 
     // Quay lại màn trước, chuyển sang tab Hồ sơ (avatar chữ "VA") để đăng xuất.
     await tester.scrollUntilVisible(
@@ -156,11 +155,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Điểm danh bất ngờ'), findsOneWidget);
 
-    // Bấm xác thực khuôn mặt -> chọn "Bỏ qua (thử)" do chưa đăng ký khuôn mặt mẫu.
+    // Chưa đăng ký khuôn mặt thì phải đăng ký trước, không bỏ qua được.
     await tester.tap(find.text('Xác thực khuôn mặt ngay'));
     await tester.pumpAndSettle();
     expect(find.text('Chưa đăng ký khuôn mặt'), findsOneWidget);
-    await tester.tap(find.text('Bỏ qua (thử)'));
+    await tester.tap(find.text('Đăng ký ngay'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bắt đầu đăng ký'));
+    await tester.pumpAndSettle();
+    expect(find.text('Đã đăng ký khuôn mặt'), findsOneWidget);
+    await tester.tap(find.text('Xong'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xác thực khuôn mặt ngay'));
     await tester.pumpAndSettle();
 
     expect(find.text('Đã xác thực khuôn mặt'), findsOneWidget);

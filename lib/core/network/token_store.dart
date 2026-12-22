@@ -36,14 +36,23 @@ class TokenStore {
 
   static Future<TokenStore> open() async {
     final store = TokenStore._(const FlutterSecureStorage());
-    await store._load();
+    try {
+      await store._load();
+    } catch (e) {
+      // Khóa trong Keystore hỏng (đổi máy, khôi phục bản sao lưu): xóa để app vẫn mở được.
+      debugPrint('Không đọc được bộ nhớ an toàn, tạo lại: $e');
+      await store._storage!.deleteAll();
+      await store._load();
+    }
     return store;
   }
 
   Future<void> _load() async {
     final storage = _storage!;
-    token = await storage.read(key: _kToken);
-    final rawUser = await storage.read(key: _kUser);
+    // Đọc một lần cho cả ba giá trị: mỗi lần đọc phải qua Android Keystore, khá chậm lúc mở app.
+    final all = await storage.readAll();
+    token = all[_kToken];
+    final rawUser = all[_kUser];
     if (rawUser != null) {
       try {
         userJson = jsonDecode(rawUser) as Map<String, dynamic>;
@@ -51,7 +60,7 @@ class TokenStore {
         userJson = null;
       }
     }
-    final existing = await storage.read(key: _kDevice);
+    final existing = all[_kDevice];
     if (existing != null && existing.isNotEmpty) {
       deviceId = existing;
     } else {

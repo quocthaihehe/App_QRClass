@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
@@ -29,7 +30,7 @@ class ApiClient {
   }) : dio = dio ??
             Dio(BaseOptions(
               baseUrl: baseUrl,
-              connectTimeout: const Duration(seconds: 10),
+              connectTimeout: const Duration(seconds: 5),
               sendTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 10),
               contentType: Headers.jsonContentType,
@@ -56,8 +57,20 @@ class ApiClient {
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) =>
       _send(() => dio.get<dynamic>(path, queryParameters: query));
 
-  Future<dynamic> post(String path, [Object? body]) =>
-      _send(() => dio.post<dynamic>(path, data: body ?? const <String, dynamic>{}));
+  /// [timeout] dài hơn mặc định khi gửi ảnh.
+  Future<dynamic> post(String path, [Object? body, Duration? timeout]) =>
+      _send(() => dio.post<dynamic>(
+            path,
+            data: body ?? const <String, dynamic>{},
+            options: timeout == null ? null : Options(sendTimeout: timeout, receiveTimeout: timeout),
+          ));
+
+  Future<dynamic> delete(String path) => _send(() => dio.delete<dynamic>(path));
+
+  Future<Uint8List> bytes(String path) async => Uint8List.fromList(
+        (await _send(() => dio.get<List<int>>(path, options: Options(responseType: ResponseType.bytes))))
+            as List<int>,
+      );
 
   Future<dynamic> put(String path, [Object? body]) =>
       _send(() => dio.put<dynamic>(path, data: body ?? const <String, dynamic>{}));
@@ -119,7 +132,8 @@ ApiException mapDioError(DioException e) {
   }
 }
 
-/// Thử lại tối đa 2 lần cho request GET khi lỗi mạng tạm thời.
+/// Thử lại tối đa 2 lần cho request GET khi lỗi mạng tạm thời. Hết thời gian chờ kết nối thì thôi,
+/// vì thường là sai địa chỉ, thử tiếp chỉ bắt người dùng chờ thêm.
 /// Không thử lại POST/PUT để không gửi trùng một lượt điểm danh.
 class _RetryInterceptor extends Interceptor {
   _RetryInterceptor(this._dio);
@@ -130,7 +144,6 @@ class _RetryInterceptor extends Interceptor {
   bool _retryable(DioException e) =>
       e.requestOptions.method == 'GET' &&
       (e.type == DioExceptionType.connectionError ||
-          e.type == DioExceptionType.connectionTimeout ||
           e.type == DioExceptionType.receiveTimeout);
 
   @override

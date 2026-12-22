@@ -27,6 +27,11 @@ class QrCameraView extends StatefulWidget {
   final double size;
   final double radius;
 
+  /// Hoàn thành khi camera đã được nhả. Màn khác muốn mở camera thì phải đợi,
+  /// vì mỗi lần dừng, plugin quét QR đóng luôn camera của cả app.
+  static Future<void> get released => _releasing;
+  static Future<void> _releasing = Future<void>.value();
+
   @override
   State<QrCameraView> createState() => _QrCameraViewState();
 }
@@ -68,8 +73,12 @@ class _QrCameraViewState extends State<QrCameraView> with WidgetsBindingObserver
   bool get _shouldRun => widget.active && _rationaleSeen == true;
 
   /// Bật hoặc tắt camera cho khớp với trạng thái màn hình.
-  Future<void> _sync() async {
+  void _sync() {
     if (_starting) return;
+    QrCameraView._releasing = _apply();
+  }
+
+  Future<void> _apply() async {
     final running = _controller.value.isRunning;
     try {
       if (_shouldRun && !running) {
@@ -82,6 +91,10 @@ class _QrCameraViewState extends State<QrCameraView> with WidgetsBindingObserver
       // Lỗi (thường là bị từ chối quyền) được hiện qua _controller.value.error.
     } finally {
       _starting = false;
+    }
+    // Trong lúc camera đang mở mà màn hình đã đổi trạng thái (quét được mã, chuyển tab) thì tắt ngay.
+    if (mounted && !_shouldRun && _controller.value.isRunning) {
+      await _controller.stop().catchError((Object _) {});
     }
   }
 
@@ -96,14 +109,14 @@ class _QrCameraViewState extends State<QrCameraView> with WidgetsBindingObserver
     if (state == AppLifecycleState.resumed) {
       _sync();
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
-      unawaited(_controller.stop());
+      QrCameraView._releasing = _controller.stop().catchError((Object _) {});
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _controller.dispose();
+    QrCameraView._releasing = _controller.dispose().catchError((Object _) {});
     super.dispose();
   }
 

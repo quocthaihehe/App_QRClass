@@ -1,6 +1,6 @@
 /**
  * Mọi tính toán ngày giờ của buổi học dùng giờ địa phương của tiến trình.
- * Chạy server với TZ=Asia/Ho_Chi_Minh (docker-compose đã đặt sẵn).
+ * Chạy server với TZ=Asia/Ho_Chi_Minh (config.ts đặt sẵn nếu chưa có).
  */
 export const two = (n: number): string => String(n).padStart(2, '0');
 
@@ -23,6 +23,11 @@ export function sameDay(a: Date, b: Date): boolean {
 /** yyyyMMdd theo giờ địa phương. */
 export function dayKey(d: Date): string {
   return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`;
+}
+
+/** yyyy-MM-dd theo giờ địa phương. */
+export function dayText(d: Date): string {
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
 /** Thứ trong tuần theo quy ước Dart: 1 = thứ Hai ... 7 = Chủ nhật. */

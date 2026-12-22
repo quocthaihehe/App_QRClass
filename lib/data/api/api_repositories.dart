@@ -3,29 +3,16 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../core/errors/app_error.dart';
-import '../../core/location/location_service.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/token_store.dart';
 import '../../core/utils/format.dart';
 import '../models/app_user.dart';
 import '../models/attendance_record.dart';
 import '../models/class_session.dart';
-import '../models/geofence.dart';
 import '../models/qr_token.dart';
 import '../repositories/repositories.dart';
+import 'api_support.dart';
 import 'realtime_client.dart';
-
-String _day(DateTime d) => '${d.year}-${two(d.month)}-${two(d.day)}';
-
-List<Map<String, dynamic>> _list(dynamic data) =>
-    (data as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
-
-Map<String, dynamic> _map(dynamic data) => (data as Map).cast<String, dynamic>();
-
-/// Một ChangeNotifier công khai hàm báo thay đổi, dùng làm [changes] cho repository.
-class _Changes extends ChangeNotifier {
-  void ping() => notifyListeners();
-}
 
 // ---------------------------------------------------------------------------
 
@@ -34,7 +21,7 @@ class ApiAuthRepository implements AuthRepository {
 
   final ApiClient _api;
   final TokenStore _tokens;
-  final _changes = _Changes();
+  final _changes = Changes();
 
   @override
   Listenable get changes => _changes;
@@ -55,12 +42,12 @@ class ApiAuthRepository implements AuthRepository {
   @override
   Future<AppUser> login(String email, String password) async {
     try {
-      final res = _map(await _api.post('/auth/login', {
+      final res = mapOf(await _api.post('/auth/login', {
         'email': email.trim(),
         'password': password,
         'deviceId': _tokens.deviceId,
       }));
-      final user = _map(res['user']);
+      final user = mapOf(res['user']);
       await _tokens.saveSession(res['accessToken'] as String, user);
       _changes.ping();
       return AppUser.fromJson(user);
@@ -78,10 +65,6 @@ class ApiAuthRepository implements AuthRepository {
   /// Token hết hạn hoặc bị thu hồi: xóa phiên, router tự đưa về màn đăng nhập.
   Future<void> expireSession() => logout();
 
-  /// Không xóa được dữ liệu trên server từ app; chỉ đăng xuất.
-  @override
-  Future<void> resetDemoData() => logout();
-
   @override
   Future<void> requestDeviceChange(String email, String password) async {
     try {
@@ -96,10 +79,10 @@ class ApiAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<List<DeviceChangeRequest>> pendingDeviceChanges() async {
+  Future<List<ChangeRequest>> pendingDeviceChanges() async {
     try {
-      return _list(await _api.get('/device-changes', query: {'status': 'pending'}))
-          .map(DeviceChangeRequest.fromJson)
+      return listOf(await _api.get('/device-changes', query: {'status': 'pending'}))
+          .map((j) => ChangeRequest.fromJson(ChangeKind.device, j))
           .toList();
     } on ApiException catch (e) {
       throw _wrap(e);
@@ -123,8 +106,11 @@ class ApiScheduleRepository implements ScheduleRepository {
   ApiScheduleRepository(this._api);
 
   final ApiClient _api;
-  final _changes = _Changes();
+  final _changes = Changes();
   final Map<String, (DateTime, List<ClassSession>)> _cache = {};
+
+  /// Tăng khi đổi tài khoản, để câu trả lời đến muộn của người trước không lọt vào bộ nhớ.
+  int _session = 0;
 
   static const _ttl = Duration(seconds: 30);
 
@@ -132,21 +118,45 @@ class ApiScheduleRepository implements ScheduleRepository {
   Listenable get changes => _changes;
 
   Future<List<ClassSession>> _range(DateTime from, DateTime to) async {
-    final key = '${_day(from)}_${_day(to)}';
+    final key = '${dayParam(from)}_${dayParam(to)}';
     final hit = _cache[key];
     if (hit != null && DateTime.now().difference(hit.$1) < _ttl) return hit.$2;
+    final session = _session;
     try {
-      final list = _list(await _api.get('/sessions', query: {'from': _day(from), 'to': _day(to)}))
+      final list = listOf(await _api.get('/sessions', query: {'from': dayParam(from), 'to': dayParam(to)}))
           .map(ClassSession.fromJson)
           .toList()
         ..sort((a, b) => a.start.compareTo(b.start));
-      _cache[key] = (DateTime.now(), list);
+      if (session == _session) _cache[key] = (DateTime.now(), list);
       return list;
     } on ApiException catch (e) {
-      debugPrint('Lấy lịch thất bại: ${e.code}');
-      return hit?.$2 ?? const [];
+      // Lịch ít đổi, nên mất mạng thì dùng bản đã tải. Chưa có bản nào thì báo lỗi,
+      // không trả danh sách trống kẻo người dùng tưởng là không có lớp.
+      if (hit != null && _isNetworkError(e.code)) return hit.$2;
+      throw AttendanceException(e.message, code: e.code);
     }
   }
+
+  static bool _isNetworkError(String code) =>
+      code == ErrorCodes.networkOffline || code == ErrorCodes.networkTimeout;
+
+  /// Bỏ bản đã tải để lần sau hỏi lại server, và báo các màn hình tải lại.
+  void refresh() {
+    for (final e in _cache.entries.toList()) {
+      _cache[e.key] = (DateTime.fromMillisecondsSinceEpoch(0), e.value.$2);
+    }
+    _changes.ping();
+  }
+
+  /// Đổi tài khoản: lịch của người trước không được hiện cho người sau.
+  void clear() {
+    _session++;
+    _cache.clear();
+  }
+
+  @override
+  Future<List<ClassSession>> sessionsBetween(DateTime from, DateTime to, AppUser user) =>
+      _range(dateOnly(from), dateOnly(to));
 
   @override
   Future<List<ClassSession>> sessionsOn(DateTime day, AppUser user) {
@@ -165,7 +175,7 @@ class ApiScheduleRepository implements ScheduleRepository {
   @override
   Future<List<ClassSession>> upcoming(AppUser user, DateTime now, {int days = 7}) async {
     final today = dateOnly(now);
-    final list = await _range(today, addDays(today, days));
+    final list = await sessionsBetween(today, addDays(today, days), user);
     return list.where((s) => !s.hasEnded(now)).toList();
   }
 
@@ -177,10 +187,10 @@ class ApiScheduleRepository implements ScheduleRepository {
       }
     }
     try {
-      return ClassSession.fromJson(_map(await _api.get('/sessions/$id')));
+      return ClassSession.fromJson(mapOf(await _api.get('/sessions/$id')));
     } on ApiException catch (e) {
-      if (e.code != ErrorCodes.sessionNotFound) debugPrint('Lấy buổi học thất bại: ${e.code}');
-      return null;
+      if (e.code == ErrorCodes.sessionNotFound) return null;
+      throw AttendanceException(e.message, code: e.code);
     }
   }
 }
@@ -188,7 +198,7 @@ class ApiScheduleRepository implements ScheduleRepository {
 // ---------------------------------------------------------------------------
 
 class ApiAttendanceRepository implements AttendanceRepository {
-  ApiAttendanceRepository(this._api, this._tokens, this._realtime) {
+  ApiAttendanceRepository(this._api, this._realtime) {
     _stateSub = _realtime.sessionState.listen((event) {
       _open[event.$1] = event.$2;
       _changes.ping();
@@ -196,81 +206,63 @@ class ApiAttendanceRepository implements AttendanceRepository {
   }
 
   final ApiClient _api;
-  final TokenStore _tokens;
   final RealtimeClient _realtime;
-  final _changes = _Changes();
+  final _changes = Changes();
   final Map<String, bool> _open = {};
   StreamSubscription<(String, bool)>? _stateSub;
 
   @override
   Listenable get changes => _changes;
 
-  bool get _isStudent => _tokens.userJson?['role'] == UserRole.student.name;
+  @override
+  ValueListenable<bool> get liveConnected => _realtime.online;
 
   AttendanceException _wrap(ApiException e) => AttendanceException(e.message, code: e.code);
 
+  void refresh() => _changes.ping();
+
+  /// Đổi tài khoản: bỏ trạng thái đã nhớ.
+  void clear() => _open.clear();
+
   @override
-  Future<List<AppUser>> roster() async {
-    if (_isStudent) return const [];
-    try {
-      return _list(await _api.get('/roster')).map(AppUser.fromJson).toList();
-    } on ApiException catch (e) {
-      debugPrint('Lấy danh sách lớp thất bại: ${e.code}');
-      return const [];
-    }
+  Future<List<AppUser>> roster(String sessionId) => guard(
+        () async => listOf(await _api.get('/sessions/$sessionId/roster')).map(AppUser.fromJson).toList(),
+      );
+
+  @override
+  Future<Map<String, SessionCount>> counts(List<String> sessionIds) async {
+    if (sessionIds.isEmpty) return const {};
+    return guard(() async {
+      final data = await _api.get('/attendance/counts', query: {'ids': sessionIds.join(',')});
+      return {
+        for (final j in listOf(data))
+          j['sessionId'] as String: (
+            attended: (j['attended'] as num).toInt(),
+            roster: (j['roster'] as num).toInt(),
+          ),
+      };
+    });
   }
 
-  /// Sinh viên không hỏi được trạng thái phiên; server kiểm tra lúc điểm danh.
   @override
   Future<bool> isOpen(String sessionId) async {
-    if (_isStudent) return true;
     try {
-      final open = _map(await _api.get('/sessions/$sessionId/state'))['isOpen'] == true;
+      final open = mapOf(await _api.get('/sessions/$sessionId/state'))['isOpen'] == true;
       _open[sessionId] = open;
       return open;
-    } on ApiException catch (_) {
-      return _open[sessionId] ?? false;
+    } on ApiException catch (e) {
+      final known = _open[sessionId];
+      if (known != null) return known;
+      throw _wrap(e);
     }
   }
 
   @override
-  Future<void> setOpen(String sessionId, bool open, {LocationFix? anchor}) async {
+  Future<void> setOpen(String sessionId, bool open) async {
     try {
-      await _api.post(
-        '/sessions/$sessionId/${open ? 'open' : 'close'}',
-        open && anchor != null ? anchor.toJson() : null,
-      );
+      await _api.post('/sessions/$sessionId/${open ? 'open' : 'close'}');
       _open[sessionId] = open;
       _changes.ping();
-    } on ApiException catch (e) {
-      throw _wrap(e);
-    }
-  }
-
-  @override
-  Future<Geofence?> geofence(String sessionId) async {
-    try {
-      return Geofence.tryParse(_map(await _api.get('/sessions/$sessionId/state'))['geofence']);
-    } on ApiException catch (e) {
-      throw _wrap(e);
-    }
-  }
-
-  @override
-  Future<Geofence> updateGeofence(
-    String sessionId, {
-    LocationFix? anchor,
-    bool useRoom = false,
-    int? radiusM,
-  }) async {
-    try {
-      final res = _map(await _api.put('/sessions/$sessionId/geofence', {
-        ...?anchor?.toJson(),
-        if (useRoom) 'useRoom': true,
-        'radiusM': ?radiusM,
-      }));
-      _changes.ping();
-      return Geofence.fromJson((res['geofence'] as Map).cast<String, dynamic>());
     } on ApiException catch (e) {
       throw _wrap(e);
     }
@@ -279,7 +271,7 @@ class ApiAttendanceRepository implements AttendanceRepository {
   @override
   Future<QrTicket> currentQr(String sessionId) async {
     try {
-      return QrTicket.fromJson(_map(await _api.get('/sessions/$sessionId/qr')));
+      return QrTicket.fromJson(mapOf(await _api.get('/sessions/$sessionId/qr')));
     } on ApiException catch (e) {
       throw _wrap(e);
     }
@@ -294,17 +286,30 @@ class ApiAttendanceRepository implements AttendanceRepository {
     }
   }
 
-  /// Gửi lượt điểm danh kèm vị trí. Server trả khoảng cách tới tâm và vùng (trong/ngoài vòng).
+  @override
+  Future<CheckInPass> scan({required AppUser student, required String token}) async {
+    try {
+      final j = mapOf(await _api.post('/checkins/scan', {'token': token}));
+      return CheckInPass(
+        ticket: j['ticket'] as String,
+        session: ClassSession.fromJson(mapOf(j['session'])),
+        // Tính bằng đồng hồ của máy này, giờ điện thoại có lệch giờ server cũng không sao.
+        expiresAt: DateTime.now().add(Duration(seconds: (j['seconds'] as num).toInt())),
+      );
+    } on ApiException catch (e) {
+      throw _wrap(e);
+    }
+  }
+
   @override
   Future<AttendanceRecord> checkIn({
     required AppUser student,
-    required ClassSession session,
-    required String token,
-    required LocationFix location,
+    required CheckInPass pass,
+    required List<double> face,
   }) async {
     try {
       final rec = AttendanceRecord.fromJson(
-        _map(await _api.post('/checkins', {'token': token, ...location.toJson()})),
+        mapOf(await _api.post('/checkins', {'ticket': pass.ticket, 'face': face})),
       );
       _changes.ping();
       return rec;
@@ -314,34 +319,25 @@ class ApiAttendanceRepository implements AttendanceRepository {
   }
 
   @override
-  Future<List<AttendanceRecord>> forStudent(String studentId) async {
-    try {
-      return _list(await _api.get('/me/attendance')).map(AttendanceRecord.fromJson).toList();
-    } on ApiException catch (e) {
-      debugPrint('Lấy lịch sử thất bại: ${e.code}');
-      return const [];
-    }
-  }
+  Future<List<AttendanceRecord>> forStudent(String studentId) => guard(
+        () async => listOf(await _api.get('/me/attendance')).map(AttendanceRecord.fromJson).toList(),
+      );
 
   @override
-  Future<List<AttendanceRecord>> forSession(String sessionId) async {
-    if (_isStudent) return const [];
-    try {
-      return _list(await _api.get('/sessions/$sessionId/attendance'))
-          .map(AttendanceRecord.fromJson)
-          .toList();
-    } on ApiException catch (e) {
-      debugPrint('Lấy danh sách điểm danh thất bại: ${e.code}');
-      return const [];
-    }
-  }
+  Future<List<AttendanceRecord>> forSession(String sessionId) => guard(
+        () async => listOf(await _api.get('/sessions/$sessionId/attendance'))
+            .map(AttendanceRecord.fromJson)
+            .toList(),
+      );
 
-  /// Bảng trực tiếp qua WebSocket. Mỗi lần có dữ liệu mới cũng báo [changes]
-  /// để các màn hình đang đếm số người cập nhật theo.
+  /// Bảng trực tiếp qua WebSocket. Có dữ liệu mới thì cũng báo [changes] để các màn đang đếm
+  /// số người cập nhật theo, nhưng tối đa 2 giây một lần: cả lớp quét cùng lúc thì không
+  /// phải mỗi lượt quét lại kéo theo vài request.
   @override
   Stream<List<AttendanceRecord>> watchSession(String sessionId) {
     return _realtime.watch(sessionId).map((records) {
-      scheduleMicrotask(_changes.ping);
+      // Đợi hết lượt phát hiện tại rồi mới báo, để màn đang nghe nhận bảng trước.
+      scheduleMicrotask(() => _changes.pingThrottled(const Duration(seconds: 2)));
       return records;
     });
   }
@@ -354,7 +350,7 @@ class ApiAttendanceRepository implements AttendanceRepository {
     required AppUser editor,
   }) async {
     try {
-      final rec = AttendanceRecord.fromJson(_map(await _api.put(
+      final rec = AttendanceRecord.fromJson(mapOf(await _api.put(
         '/sessions/${session.id}/attendance/${student.id}',
         {'status': status.name},
       )));
@@ -365,28 +361,60 @@ class ApiAttendanceRepository implements AttendanceRepository {
     }
   }
 
-  @override
-  Future<AttendanceRecord> revoke({
-    required ClassSession session,
-    required String studentId,
-    required AppUser editor,
-  }) async {
-    try {
-      final rec = AttendanceRecord.fromJson(
-        _map(await _api.post('/sessions/${session.id}/attendance/$studentId/revoke')),
-      );
-      _changes.ping();
-      return rec;
-    } on ApiException catch (e) {
-      throw _wrap(e);
-    }
-  }
-
-  /// Chỉ có ở bản Mock. Với server, lượt quét đến từ điện thoại sinh viên thật.
-  @override
-  Future<AppUser?> simulateRandomStudent(ClassSession session) async => null;
-
   void dispose() {
     _stateSub?.cancel();
+    _changes.dispose();
   }
+}
+
+// ---------------------------------------------------------------------------
+
+/// Khuôn mặt lưu và so khớp trên server. App chỉ gửi vector, không gửi ảnh.
+class ApiFaceRepository implements FaceRepository {
+  ApiFaceRepository(this._api);
+
+  final ApiClient _api;
+  final _changes = Changes();
+
+  @override
+  Listenable get changes => _changes;
+
+  void refresh() => _changes.ping();
+
+  FaceStatus _status(dynamic data) {
+    final j = mapOf(data);
+    return FaceStatus(
+      registered: j['registered'] == true,
+      changePending: j['changePending'] == true,
+    );
+  }
+
+  @override
+  Future<FaceStatus> status(String userId) => guard(() async => _status(await _api.get('/me/face')));
+
+  @override
+  Future<FaceStatus> register(String userId, List<double> face) => guard(() async {
+        final status = _status(await _api.post('/me/face', {'face': face}));
+        _changes.ping();
+        return status;
+      });
+
+  @override
+  Future<bool> verify(String userId, List<double> face) => guard(
+        () async => mapOf(await _api.post('/me/face/verify', {'face': face}))['matched'] == true,
+      );
+
+  @override
+  Future<List<ChangeRequest>> pendingChanges() => guard(
+        () async => listOf(await _api.get('/face-changes'))
+            .map((j) => ChangeRequest.fromJson(ChangeKind.face, j))
+            .toList(),
+      );
+
+  @override
+  Future<void> reviewChange(String id, {required bool approve}) =>
+      guard(() async {
+        await _api.post('/face-changes/$id/${approve ? 'approve' : 'reject'}');
+        _changes.ping();
+      });
 }

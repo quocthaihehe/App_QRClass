@@ -1,9 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/config/app_config.dart';
-import '../../../core/location/geo.dart';
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -12,6 +11,8 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/countdown_ring.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/load_error.dart';
+import '../../../core/widgets/round_icon_button.dart';
 import '../../../core/widgets/status_chip.dart';
 import '../../../core/widgets/toast.dart';
 import '../../../data/models/app_user.dart';
@@ -62,33 +63,16 @@ class _AttendeesView extends StatelessWidget {
           children: [
             Row(
               children: [
-                Pressable(
+                RoundIconButton(
+                  icon: Icons.arrow_back_rounded,
+                  label: 'Quay lại',
                   onTap: () => context.pop(),
-                  scale: 0.9,
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
-                    child: Icon(Icons.arrow_back_rounded, color: c.text, size: 22),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Pressable(
-                  onTap: () => context.push('/session/${vm.sessionId}/map'),
-                  scale: 0.9,
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
-                    child: Icon(Icons.map_outlined, color: c.accent, size: 21),
-                  ),
                 ),
                 const Spacer(),
                 _LiveBadge(
-                  active: vm.autoLiveStream || vm.isOpen,
-                  autoFeed: vm.autoLiveStream,
+                  active: vm.isOpen,
+                  live: vm.live,
                   lastSyncedAt: vm.lastSyncedAt,
-                  onToggle: vm.toggleAutoLiveStream,
                 ),
               ],
             ),
@@ -101,14 +85,19 @@ class _AttendeesView extends StatelessWidget {
               style: AppText.body(15, c.muted),
             ),
             const SizedBox(height: 16),
-            _SummaryCard(vm: vm, total: total),
-            const SizedBox(height: 12),
-            _SurpriseCard(vm: vm),
-            const SizedBox(height: 14),
-            _FilterStrip(vm: vm),
-            const SizedBox(height: 14),
+            if (vm.hasData) ...[
+              if (vm.loadError != null) StaleNotice(message: vm.loadError!, onRetry: vm.load),
+              _SummaryCard(vm: vm, total: total),
+              const SizedBox(height: 12),
+              _SurpriseCard(vm: vm),
+              const SizedBox(height: 14),
+              _FilterStrip(vm: vm),
+              const SizedBox(height: 14),
+            ],
             if (vm.loading)
-              const SizedBox(height: 120)
+              const LoadingView()
+            else if (!vm.hasData)
+              LoadErrorView(message: vm.loadError ?? '', onRetry: vm.load)
             else if (visible.isEmpty)
               EmptyState(
                 icon: Icons.groups_2_outlined,
@@ -125,23 +114,6 @@ class _AttendeesView extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
               ],
-            const SizedBox(height: 10),
-            // Chỉ có ở chế độ dữ liệu mẫu; với server, lượt quét đến từ điện thoại sinh viên.
-            if (context.read<AppConfig>().useMock)
-              AppButton(
-                label: 'Giả lập 1 sinh viên quét (WebSocket)',
-                icon: Icons.person_add_alt_1_rounded,
-                kind: AppButtonKind.secondary,
-                onTap: () async {
-                  final who = await vm.simulateOne();
-                  if (context.mounted) {
-                    showToast(
-                      context,
-                      who == null ? 'Cả lớp đã có mặt' : '${who.name} vừa điểm danh',
-                    );
-                  }
-                },
-              ),
           ],
         ),
       ),
@@ -151,6 +123,15 @@ class _AttendeesView extends StatelessWidget {
   Future<void> _edit(BuildContext context, AttendeesViewModel vm, AttendeeRow row) {
     final c = context.colors;
     final rec = row.record;
+    Future<void> save(BuildContext sheet, AttendanceStatus status) async {
+      if (vm.saving) return;
+      final error = await vm.setStatus(row.student, status);
+      if (sheet.mounted) Navigator.of(sheet).pop();
+      if (context.mounted) {
+        showToast(context, error ?? '${row.student.firstName}: ${status.label} · Đã lưu người sửa');
+      }
+    }
+
     return showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -193,14 +174,7 @@ class _AttendeesView extends StatelessWidget {
                   icon: Icons.check_circle_outline_rounded,
                   color: c.success,
                   selected: row.effectiveStatus == AttendanceStatus.present,
-                  onTap: () async {
-                    await vm.setStatus(row.student, AttendanceStatus.present);
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                    if (context.mounted) {
-                      showToast(context,
-                          '${row.student.firstName}: Có mặt · Đã lưu người sửa');
-                    }
-                  },
+                  onTap: () => save(ctx, AttendanceStatus.present),
                 ),
                 const SizedBox(width: 8),
                 _QuickStatusBtn(
@@ -208,14 +182,7 @@ class _AttendeesView extends StatelessWidget {
                   icon: Icons.cancel_outlined,
                   color: c.danger,
                   selected: row.effectiveStatus == AttendanceStatus.absent,
-                  onTap: () async {
-                    await vm.setStatus(row.student, AttendanceStatus.absent);
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                    if (context.mounted) {
-                      showToast(
-                          context, '${row.student.firstName}: Vắng · Đã lưu người sửa');
-                    }
-                  },
+                  onTap: () => save(ctx, AttendanceStatus.absent),
                 ),
                 const SizedBox(width: 8),
                 _QuickStatusBtn(
@@ -223,14 +190,7 @@ class _AttendeesView extends StatelessWidget {
                   icon: Icons.assignment_turned_in_outlined,
                   color: c.accent,
                   selected: row.effectiveStatus == AttendanceStatus.excused,
-                  onTap: () async {
-                    await vm.setStatus(row.student, AttendanceStatus.excused);
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                    if (context.mounted) {
-                      showToast(context,
-                          '${row.student.firstName}: Có phép · Đã lưu người sửa');
-                    }
-                  },
+                  onTap: () => save(ctx, AttendanceStatus.excused),
                 ),
               ],
             ),
@@ -244,50 +204,48 @@ class _AttendeesView extends StatelessWidget {
 class _LiveBadge extends StatelessWidget {
   const _LiveBadge({
     required this.active,
-    required this.autoFeed,
+    required this.live,
     required this.lastSyncedAt,
-    required this.onToggle,
   });
 
   final bool active;
-  final bool autoFeed;
+  final ValueListenable<bool> live;
   final DateTime? lastSyncedAt;
-  final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final dotColor = autoFeed ? c.success : (active ? c.accent : c.muted);
-    return Pressable(
-      onTap: onToggle,
-      scale: 0.95,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: c.card,
-          borderRadius: BorderRadius.circular(99),
-          border: Border.all(color: autoFeed ? c.success.withValues(alpha: 0.4) : c.line),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 7),
-            Text(
-              autoFeed
-                  ? 'Đang đẩy quét ~2s'
-                  : (lastSyncedAt == null
-                      ? 'Trực tiếp (~2s)'
-                      : 'Trực tiếp · ${hms(lastSyncedAt!)}'),
-              style: AppText.mono(11, c.text, weight: FontWeight.w600),
-            ),
-          ],
-        ),
-      ),
+    return ValueListenableBuilder<bool>(
+      valueListenable: live,
+      builder: (context, connected, _) {
+        final dotColor = !connected ? c.danger : (active ? c.accent : c.muted);
+        final synced = lastSyncedAt;
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: c.card,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: c.line),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                !connected
+                    ? 'Đang nối lại...'
+                    : (synced == null ? 'Trực tiếp' : 'Trực tiếp · ${hms(synced)}'),
+                style: AppText.mono(11, c.text, weight: FontWeight.w600),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -422,15 +380,18 @@ class _SurpriseCard extends StatelessWidget {
                 ),
               ),
               if (active && check != null)
-                CountdownRing(
-                  progress: vm.surpriseSecondsLeft / check.durationSeconds,
-                  color: c.accent,
-                  track: c.line,
-                  size: 46,
-                  stroke: 5,
-                  child: Text(
-                    '${vm.surpriseSecondsLeft}',
-                    style: AppText.mono(12, c.text, weight: FontWeight.w700),
+                ValueListenableBuilder<int>(
+                  valueListenable: vm.surpriseLeft,
+                  builder: (context, left, _) => CountdownRing(
+                    progress: left / check.durationSeconds,
+                    color: c.accent,
+                    track: c.line,
+                    size: 46,
+                    stroke: 5,
+                    child: Text(
+                      '$left',
+                      style: AppText.mono(12, c.text, weight: FontWeight.w700),
+                    ),
                   ),
                 ),
             ],
@@ -440,49 +401,22 @@ class _SurpriseCard extends StatelessWidget {
             children: [
               Expanded(
                 child: AppButton(
-                  label: active ? 'Đang chạy (${vm.surpriseSecondsLeft}s)' : 'Gửi giữa giờ (60s)',
+                  label: active
+                      ? 'Đang chờ sinh viên xác thực'
+                      : (vm.inClass ? 'Gửi giữa giờ (60s)' : 'Chỉ gửi được trong giờ học'),
                   icon: Icons.notifications_active_outlined,
                   height: 44,
-                  onTap: active
+                  onTap: active || !vm.inClass
                       ? null
                       : () async {
-                          await vm.triggerSurpriseCheck();
+                          final error = await vm.triggerSurpriseCheck();
                           if (context.mounted) {
                             showToast(context,
-                                'Đã gửi yêu cầu xác thực khuôn mặt (60 giây)');
+                                error ?? 'Đã gửi yêu cầu xác thực khuôn mặt (60 giây)');
                           }
                         },
                 ),
               ),
-              if (active) ...[
-                const SizedBox(width: 8),
-                Pressable(
-                  onTap: () async {
-                    final resp = await vm.simulateSurpriseVerification();
-                    if (context.mounted) {
-                      showToast(
-                        context,
-                        resp == null
-                            ? 'Tất cả sinh viên đã xác thực'
-                            : '${resp.studentName} đã xác thực mặt',
-                      );
-                    }
-                  },
-                  child: Container(
-                    height: 44,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.soft,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      '+1 SV',
-                      style: AppText.body(13, c.accent, weight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ],
@@ -559,17 +493,11 @@ class _StudentRowCard extends StatelessWidget {
     final surp = row.surpriseResponse;
 
     String? subtitle;
-    if (rec != null && rec.revoked) {
-      subtitle = 'Đã gỡ điểm danh · ${rec.distanceM ?? '?'} m';
-    } else if (rec != null && rec.isEdited) {
+    if (rec != null && rec.isEdited) {
       subtitle = 'Sửa bởi ${rec.editedByName} · ${hms(rec.editedAt!)}';
-    } else if (rec != null && rec.isAttended && rec.zone.flagged) {
-      subtitle = '${rec.zone.label} · cách ${rec.distanceM ?? '?'} m';
     } else if (rec != null) {
-      subtitle = 'Quét lúc ${hms(rec.checkedAt)}'
-          '${rec.distanceM == null ? '' : ' · ${rec.distanceM} m'}';
+      subtitle = 'Quét lúc ${hms(rec.checkedAt)}';
     }
-    final flaggedLine = rec != null && !rec.revoked && rec.isAttended && rec.zone.flagged;
 
     return Container(
       decoration: BoxDecoration(
@@ -619,7 +547,7 @@ class _StudentRowCard extends StatelessWidget {
                       subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.body(11, flaggedLine ? c.danger : c.muted),
+                      style: AppText.body(11, c.muted),
                     ),
                   ],
                   if (hasSurprise) ...[
@@ -715,14 +643,4 @@ class _QuickStatusBtn extends StatelessWidget {
   }
 }
 
-StatusChip _statusChip(AttendanceStatus status) {
-  return StatusChip(
-    label: status.label,
-    tone: switch (status) {
-      AttendanceStatus.present => ChipTone.success,
-      AttendanceStatus.late => ChipTone.warning,
-      AttendanceStatus.excused => ChipTone.accent,
-      AttendanceStatus.absent => ChipTone.danger,
-    },
-  );
-}
+StatusChip _statusChip(AttendanceStatus status) => StatusChip(label: status.label, tone: status.tone);

@@ -1,18 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/countdown_ring.dart';
+import '../../../core/widgets/round_icon_button.dart';
 import '../../../core/widgets/status_chip.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/surprise_check.dart';
 import '../../../data/repositories/repositories.dart';
+import '../../face/face_capture.dart';
 import '../viewmodel/surprise_verify_viewmodel.dart';
 
 class SurpriseVerifyScreen extends StatelessWidget {
@@ -29,6 +32,7 @@ class SurpriseVerifyScreen extends StatelessWidget {
         user: user,
         surpriseChecks: ctx.read<SurpriseCheckRepository>(),
         face: ctx.read<FaceRepository>(),
+        captureFace: (limit) => ctx.read<FaceCapture>().capture(context, limit: limit),
       ),
       child: const _SurpriseVerifyView(),
     );
@@ -62,13 +66,13 @@ class _SurpriseVerifyViewState extends State<_SurpriseVerifyView> {
             style: AppText.display(20, ScanColors.text),
           ),
           content: Text(
-            'Điểm danh bất ngờ yêu cầu xác thực khuôn mặt trong 60 giây. Bạn có thể đăng ký ngay hoặc bỏ qua để chạy thử.',
+            'Điểm danh bất ngờ yêu cầu xác thực khuôn mặt trong 60 giây. Hãy đăng ký rồi quay lại đây.',
             style: AppText.body(14, ScanColors.muted, height: 1.4),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text('Bỏ qua (thử)', style: AppText.body(14, ScanColors.muted)),
+              child: Text('Để sau', style: AppText.body(14, ScanColors.muted)),
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(true),
@@ -81,14 +85,9 @@ class _SurpriseVerifyViewState extends State<_SurpriseVerifyView> {
         ),
       );
       _dialogOpen = false;
-      if (choice == true) {
-        vm.dismissNeedFace();
-        if (mounted) context.push('/face');
-      } else if (choice == false) {
-        vm.verify(skipFace: true);
-      } else {
-        vm.dismissNeedFace();
-      }
+      if (!mounted) return;
+      vm.dismissNeedFace();
+      if (choice == true) unawaited(context.push('/face'));
     });
   }
 
@@ -120,20 +119,11 @@ class _SurpriseVerifyViewState extends State<_SurpriseVerifyView> {
               children: [
                 Row(
                   children: [
-                    Pressable(
-                      onTap: () => context.pop(),
-                      scale: 0.9,
-                      child: Container(
-                        width: 42,
-                        height: 42,
-                        decoration: const BoxDecoration(
-                          color: ScanColors.frame,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(Icons.arrow_back_rounded,
-                            color: ScanColors.text, size: 22),
-                      ),
-                    ),
+                    RoundIconButton.onDark(
+                    icon: Icons.arrow_back_rounded,
+                    label: 'Quay lại',
+                    onTap: () => context.pop(),
+                  ),
                     const Spacer(),
                     if (check != null)
                       StatusChip(
@@ -154,7 +144,7 @@ class _SurpriseVerifyViewState extends State<_SurpriseVerifyView> {
                 const SizedBox(height: 4),
                 Text(
                   check == null
-                      ? 'Đang tải thông tin...'
+                      ? (vm.error == null ? 'Đang tải thông tin...' : 'Chưa tải được thông tin')
                       : '${check.courseName} · Phòng ${check.room}',
                   style: AppText.body(14, ScanColors.muted),
                 ),
@@ -268,8 +258,10 @@ class _SurpriseVerifyViewState extends State<_SurpriseVerifyView> {
                   )
                 else
                   AppButton(
-                    label: verifying ? 'Đang xác thực...' : 'Xác thực khuôn mặt ngay',
-                    icon: Icons.face_rounded,
+                    label: check == null
+                        ? 'Thử lại'
+                        : (verifying ? 'Đang xác thực...' : 'Xác thực khuôn mặt ngay'),
+                    icon: check == null ? Icons.refresh_rounded : Icons.face_rounded,
                     loading: verifying,
                     onTap: vm.phase == SurpriseVerifyPhase.loading ? null : vm.verify,
                   ),

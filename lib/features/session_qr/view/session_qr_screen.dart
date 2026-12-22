@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import '../../../core/location/location_service.dart';
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -13,6 +12,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/countdown_ring.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/load_error.dart';
 import '../../../core/widgets/nav_scroll_listener.dart';
 import '../../../core/widgets/toast.dart';
 import '../../../data/models/app_user.dart';
@@ -32,7 +32,6 @@ class SessionQrScreen extends StatelessWidget {
         schedule: ctx.read<ScheduleRepository>(),
         attendance: ctx.read<AttendanceRepository>(),
         surpriseChecks: ctx.read<SurpriseCheckRepository>(),
-        location: ctx.read<LocationService>(),
       ),
       child: const _SessionQrView(),
     );
@@ -47,6 +46,8 @@ class _SessionQrView extends StatelessWidget {
     final vm = context.watch<SessionQrViewModel>();
     final c = context.colors;
     final s = vm.selected;
+    final visible = TickerMode.valuesOf(context).enabled;
+    vm.visible = visible;
 
     return SafeArea(
       bottom: false,
@@ -57,7 +58,9 @@ class _SessionQrView extends StatelessWidget {
             Text('Mã điểm danh', style: AppText.display(32, c.text, spacing: -0.02)),
             const SizedBox(height: 4),
             Text(
-              s == null ? 'Hôm nay bạn không có lớp' : '${s.courseName} · ${s.room}',
+              s == null
+                  ? (vm.hasData ? 'Hôm nay bạn không có lớp' : '')
+                  : '${s.courseName} · ${s.room}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppText.body(15, c.muted),
@@ -75,8 +78,7 @@ class _SessionQrView extends StatelessWidget {
                     final on = item.id == s?.id;
                     return Pressable(
                       onTap: () => vm.select(item),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 260),
+                      child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
@@ -98,8 +100,12 @@ class _SessionQrView extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 20),
+            if (vm.hasData && vm.loadError != null)
+              StaleNotice(message: vm.loadError!, onRetry: vm.load),
             if (vm.loading)
-              const SizedBox(height: 200)
+              const LoadingView()
+            else if (!vm.hasData)
+              LoadErrorView(message: vm.loadError ?? '', onRetry: vm.load)
             else if (s == null)
               const EmptyState(
                 icon: Icons.event_busy_outlined,
@@ -107,7 +113,7 @@ class _SessionQrView extends StatelessWidget {
                 message: 'Khi có lớp, mã QR của buổi đó sẽ xuất hiện ở đây.',
               )
             else ...[
-              _KeepAwake(enabled: vm.isOpen && TickerMode.valuesOf(context).enabled),
+              _KeepAwake(enabled: vm.isOpen && visible),
               _ProjectorCard(sessionId: s.id),
               const SizedBox(height: 14),
               vm.isOpen ? _OpenCard(vm: vm) : _ClosedCard(vm: vm),
@@ -130,16 +136,6 @@ class _SessionQrView extends StatelessWidget {
                         ],
                       ),
                     ),
-                    Pressable(
-                      onTap: () => context.push('/session/${s.id}/map'),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(color: c.soft, shape: BoxShape.circle),
-                        child: Icon(Icons.map_outlined, size: 20, color: c.accent),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
                     Pressable(
                       onTap: () => context.push('/session/${s.id}/attendees'),
                       child: Container(
@@ -214,15 +210,18 @@ class _SurpriseQuickCard extends StatelessWidget {
                 ),
               ),
               if (active && check != null)
-                CountdownRing(
-                  progress: vm.surpriseSecondsLeft / check.durationSeconds,
-                  color: c.accent,
-                  track: c.line,
-                  size: 46,
-                  stroke: 5,
-                  child: Text(
-                    '${vm.surpriseSecondsLeft}',
-                    style: AppText.mono(12, c.text, weight: FontWeight.w700),
+                ValueListenableBuilder<int>(
+                  valueListenable: vm.surpriseLeft,
+                  builder: (context, left, _) => CountdownRing(
+                    progress: left / check.durationSeconds,
+                    color: c.accent,
+                    track: c.line,
+                    size: 46,
+                    stroke: 5,
+                    child: Text(
+                      '$left',
+                      style: AppText.mono(12, c.text, weight: FontWeight.w700),
+                    ),
                   ),
                 ),
             ],
@@ -233,51 +232,22 @@ class _SurpriseQuickCard extends StatelessWidget {
               Expanded(
                 child: AppButton(
                   label: active
-                      ? 'Đang đếm ngược (${vm.surpriseSecondsLeft}s)'
-                      : 'Gửi điểm danh bất ngờ',
+                      ? 'Đang chờ sinh viên xác thực'
+                      : (vm.inClass ? 'Gửi điểm danh bất ngờ' : 'Chỉ gửi được trong giờ học'),
                   icon: Icons.bolt_rounded,
                   kind: active ? AppButtonKind.secondary : AppButtonKind.primary,
                   height: 44,
-                  onTap: active
+                  onTap: active || !vm.inClass
                       ? null
                       : () async {
-                          await vm.triggerSurpriseCheck();
+                          final error = await vm.triggerSurpriseCheck();
                           if (context.mounted) {
                             showToast(context,
-                                'Đã gửi yêu cầu xác thực khuôn mặt (60 giây)');
+                                error ?? 'Đã gửi yêu cầu xác thực khuôn mặt (60 giây)');
                           }
                         },
                 ),
               ),
-              if (active) ...[
-                const SizedBox(width: 8),
-                Pressable(
-                  onTap: () async {
-                    final r = await vm.simulateSurpriseResponse();
-                    if (context.mounted) {
-                      showToast(
-                        context,
-                        r == null
-                            ? 'Cả lớp đã xác thực'
-                            : '${r.studentName} đã xác thực mặt',
-                      );
-                    }
-                  },
-                  child: Container(
-                    height: 44,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.soft,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      '+1 SV',
-                      style: AppText.body(13, c.accent, weight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ],
@@ -303,10 +273,13 @@ class _OpenCard extends StatelessWidget {
       child: Column(
         children: [
           if (vm.token.isNotEmpty)
-            QrImageView(
-              data: vm.token,
-              size: 250,
-              backgroundColor: ScanColors.qrPaper,
+            RepaintBoundary(
+              child: QrImageView(
+                data: vm.token,
+                size: 250,
+                backgroundColor: ScanColors.qrPaper,
+                semanticsLabel: 'Mã QR điểm danh',
+              ),
             )
           else
             const SizedBox(
@@ -317,21 +290,27 @@ class _OpenCard extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              CountdownRing(
-                progress: vm.slotSeconds == 0 ? 0.0 : vm.secondsLeft / vm.slotSeconds,
-                color: c.accent,
-                track: ScanColors.qrInk.withValues(alpha: 0.08),
-                size: 46,
-                stroke: 5,
+              ValueListenableBuilder<int>(
+                valueListenable: vm.secondsLeft,
+                builder: (context, left, _) => CountdownRing(
+                  progress: vm.slotSeconds == 0 ? 0.0 : left / vm.slotSeconds,
+                  color: c.accent,
+                  track: ScanColors.qrInk.withValues(alpha: 0.08),
+                  size: 46,
+                  stroke: 5,
+                ),
               ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      vm.countdownText,
-                      style: AppText.mono(22, ScanColors.qrInk, weight: FontWeight.w600),
+                    ValueListenableBuilder<int>(
+                      valueListenable: vm.secondsLeft,
+                      builder: (context, left, _) => Text(
+                        mmss(Duration(seconds: left)),
+                        style: AppText.mono(22, ScanColors.qrInk, weight: FontWeight.w600),
+                      ),
                     ),
                     Text(
                       'Mã dự phòng, tự đổi mỗi ${vm.slotSeconds} giây',
@@ -356,6 +335,7 @@ class _ClosedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final ended = vm.selected?.hasEnded(DateTime.now()) ?? false;
     return AppCard(
       radius: 36,
       padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
@@ -368,15 +348,22 @@ class _ClosedCard extends StatelessWidget {
             child: Icon(Icons.qr_code_2_rounded, color: c.accent, size: 34),
           ),
           const SizedBox(height: 16),
-          Text('Chưa mở điểm danh', style: AppText.display(20, c.text)),
+          Text(
+            ended ? 'Buổi học đã kết thúc' : 'Chưa mở điểm danh',
+            style: AppText.display(20, c.text),
+          ),
           const SizedBox(height: 6),
           Text(
-            'Mở điểm danh để sinh mã QR. Sinh viên chỉ quét được khi mã còn hiệu lực.',
+            ended
+                ? 'Không mở lại được nữa. Vào Bảng trực tiếp nếu cần sửa tay cho sinh viên.'
+                : 'Mở điểm danh để sinh mã QR. Sinh viên chỉ quét được khi mã còn hiệu lực.',
             textAlign: TextAlign.center,
             style: AppText.body(14, c.muted, height: 1.4),
           ),
-          const SizedBox(height: 20),
-          AppButton(label: 'Mở điểm danh', loading: vm.busy, onTap: () => _toggle(context, vm)),
+          if (!ended) ...[
+            const SizedBox(height: 20),
+            AppButton(label: 'Mở điểm danh', loading: vm.busy, onTap: () => _toggle(context, vm)),
+          ],
         ],
       ),
     );
@@ -385,8 +372,7 @@ class _ClosedCard extends StatelessWidget {
 
 Future<void> _toggle(BuildContext context, SessionQrViewModel vm) async {
   final error = await vm.toggleOpen();
-  final message = error ?? vm.notice;
-  if (message != null && context.mounted) showToast(context, message);
+  if (error != null && context.mounted) showToast(context, error);
 }
 
 /// Giữ màn hình điện thoại sáng khi đang hiện mã QR dự phòng.

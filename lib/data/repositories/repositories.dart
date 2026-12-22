@@ -1,72 +1,96 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/errors/app_error.dart';
-import '../../core/location/location_service.dart';
 import '../models/app_user.dart';
 import '../models/attendance_record.dart';
 import '../models/class_session.dart';
-import '../models/geofence.dart';
 import '../models/leave_request.dart';
 import '../models/qr_token.dart';
 import '../models/surprise_check.dart';
 
 /// [code] theo bảng mã lỗi chung (lib/core/errors/app_error.dart).
-class AuthException implements Exception {
-  const AuthException(this.message, {this.code = ErrorCodes.unknown});
-  final String message;
-  final String code;
-  @override
-  String toString() => message;
+class AuthException extends RepositoryException {
+  const AuthException(super.message, {super.code});
 }
 
-class AttendanceException implements Exception {
-  const AttendanceException(this.message, {this.code = ErrorCodes.unknown});
-  final String message;
-  final String code;
-  @override
-  String toString() => message;
+/// Lỗi của mọi phần còn lại: lịch, điểm danh, khuôn mặt, đơn nghỉ, điểm danh bất ngờ.
+class AttendanceException extends RepositoryException {
+  const AttendanceException(super.message, {super.code});
 }
 
-/// Yêu cầu đổi điện thoại của sinh viên, giảng viên xem và duyệt.
-class DeviceChangeRequest {
-  const DeviceChangeRequest({
+/// Số người có mặt và sĩ số của một buổi.
+typedef SessionCount = ({int attended, int roster});
+
+enum ChangeKind { device, face }
+
+/// Yêu cầu đổi điện thoại hoặc đổi khuôn mặt của sinh viên, giảng viên xem và duyệt.
+class ChangeRequest {
+  const ChangeRequest({
+    required this.kind,
     required this.id,
     required this.studentId,
     required this.studentName,
     required this.studentCode,
     required this.createdAt,
+    this.duplicateOf,
   });
 
-  factory DeviceChangeRequest.fromJson(Map<String, dynamic> j) => DeviceChangeRequest(
+  factory ChangeRequest.fromJson(ChangeKind kind, Map<String, dynamic> j) => ChangeRequest(
+        kind: kind,
         id: j['id'] as String,
         studentId: j['studentId'] as String,
         studentName: j['studentName'] as String,
         studentCode: j['studentCode'] as String,
         createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
+        duplicateOf: j['duplicateOf'] as String?,
       );
 
+  final ChangeKind kind;
   final String id;
   final String studentId;
   final String studentName;
   final String studentCode;
   final DateTime createdAt;
+
+  /// Khuôn mặt gửi lên giống với tài khoản này (họ tên và mã số), null nếu không giống ai.
+  final String? duplicateOf;
+}
+
+/// Lượt quét đã được chấp nhận, đang chờ xác thực khuôn mặt.
+class CheckInPass {
+  const CheckInPass({required this.ticket, required this.session, required this.expiresAt});
+
+  final String ticket;
+  final ClassSession session;
+  final DateTime expiresAt;
+
+  Duration timeLeft(DateTime now) => expiresAt.difference(now);
+}
+
+class FaceStatus {
+  const FaceStatus({this.registered = false, this.changePending = false});
+
+  final bool registered;
+
+  /// Đã gửi khuôn mặt mới, chờ giảng viên duyệt. Nếu [registered] thì trong lúc chờ vẫn dùng
+  /// khuôn mặt cũ; chưa thì phải đợi duyệt xong mới điểm danh được.
+  final bool changePending;
 }
 
 /// Các interface này là ranh giới giữa ViewModel và nguồn dữ liệu.
-/// Hiện dùng bản mock lưu trên máy; sau này thay bằng Firebase hay API thì
-/// chỉ viết lớp mới implement lại, ViewModel và View giữ nguyên.
+/// App dùng bản API (server NestJS), test dùng bản giả trong test/support. Không lấy được dữ liệu thì
+/// ném [RepositoryException], không trả danh sách trống.
 abstract class AuthRepository {
   Listenable get changes;
   AppUser? get currentUser;
   Future<AppUser> login(String email, String password);
   Future<void> logout();
-  Future<void> resetDemoData();
 
   /// Máy này bị chặn vì tài khoản đã gắn máy khác: gửi yêu cầu đổi máy.
   Future<void> requestDeviceChange(String email, String password);
 
   /// Giảng viên: yêu cầu đổi máy đang chờ duyệt.
-  Future<List<DeviceChangeRequest>> pendingDeviceChanges();
+  Future<List<ChangeRequest>> pendingDeviceChanges();
 
   Future<void> reviewDeviceChange(String id, {required bool approve});
 }
@@ -74,6 +98,9 @@ abstract class AuthRepository {
 abstract class ScheduleRepository {
   Listenable get changes;
   Future<List<ClassSession>> sessionsOn(DateTime day, AppUser user);
+
+  /// Các buổi từ [from] đến [to], tính cả hai ngày đầu cuối.
+  Future<List<ClassSession>> sessionsBetween(DateTime from, DateTime to, AppUser user);
   Future<ClassSession?> ongoing(AppUser user, DateTime now);
   Future<List<ClassSession>> upcoming(AppUser user, DateTime now, {int days = 7});
   Future<ClassSession?> byId(String id);
@@ -81,37 +108,35 @@ abstract class ScheduleRepository {
 
 abstract class AttendanceRepository {
   Listenable get changes;
-  Future<List<AppUser>> roster();
+
+  /// Danh sách lớp của buổi này (chỉ giảng viên).
+  Future<List<AppUser>> roster(String sessionId);
+
+  /// Số có mặt và sĩ số của nhiều buổi trong một lần hỏi (chỉ giảng viên).
+  Future<Map<String, SessionCount>> counts(List<String> sessionIds);
   Future<bool> isOpen(String sessionId);
-
-  /// Mở hoặc đóng điểm danh. Khi mở, [anchor] là vị trí điện thoại giảng viên:
-  /// đủ chính xác thì làm tâm, không có thì server dùng tọa độ phòng học.
-  Future<void> setOpen(String sessionId, bool open, {LocationFix? anchor});
-
-  /// Tâm và bán kính hiện tại. Null khi buổi chưa từng mở.
-  Future<Geofence?> geofence(String sessionId);
-
-  /// Dời tâm về [anchor], đưa tâm về phòng học ([useRoom]) hoặc đổi bán kính.
-  Future<Geofence> updateGeofence(
-    String sessionId, {
-    LocationFix? anchor,
-    bool useRoom = false,
-    int? radiusM,
-  });
+  Future<void> setOpen(String sessionId, bool open);
 
   /// Mã QR hiện tại của buổi đang mở. Bản API lấy từ server, app không giữ khóa ký.
   Future<QrTicket> currentQr(String sessionId);
 
   /// Ghép trang chiếu trên laptop (mã 6 số hoặc nội dung QR "QRCP|...") vào buổi học.
   Future<void> pairDisplay(String sessionId, String code);
+
+  /// Bước 1: gửi mã QR ngay khi quét được, lúc mã còn hạn.
+  Future<CheckInPass> scan({required AppUser student, required String token});
+
+  /// Bước 2: gửi khuôn mặt. Khớp thì mới ghi nhận điểm danh.
   Future<AttendanceRecord> checkIn({
     required AppUser student,
-    required ClassSession session,
-    required String token,
-    required LocationFix location,
+    required CheckInPass pass,
+    required List<double> face,
   });
   Future<List<AttendanceRecord>> forStudent(String studentId);
   Future<List<AttendanceRecord>> forSession(String sessionId);
+
+  /// Kết nối trực tiếp với server có đang thông không.
+  ValueListenable<bool> get liveConnected;
 
   /// Luồng cập nhật trực tiếp theo thời gian thực (WebSocket ở backend).
   Stream<List<AttendanceRecord>> watchSession(String sessionId);
@@ -123,15 +148,6 @@ abstract class AttendanceRepository {
     required AttendanceStatus status,
     required AppUser editor,
   });
-
-  /// Gỡ lượt điểm danh (thường là lượt ngoài vòng): thành vắng và khóa quét lại.
-  Future<AttendanceRecord> revoke({
-    required ClassSession session,
-    required String studentId,
-    required AppUser editor,
-  });
-
-  Future<AppUser?> simulateRandomStudent(ClassSession session);
 }
 
 abstract class SurpriseCheckRepository {
@@ -145,13 +161,13 @@ abstract class SurpriseCheckRepository {
   Future<SurpriseCheck?> byId(String id);
   Future<SurpriseCheck?> activeForStudent(AppUser student, DateTime now);
   Future<List<SurpriseCheck>> forLecturer(String lecturerId);
+  /// Gửi khuôn mặt vừa chụp, bên giữ dữ liệu tự so khớp.
   Future<SurpriseCheck> submitVerification({
     required String checkId,
     required AppUser student,
-    required bool faceMatched,
+    required List<double> face,
   });
   Stream<SurpriseCheck?> watchSessionCheck(String sessionId);
-  Future<SurpriseResponse?> simulateRandomVerification(String checkId);
 }
 
 abstract class LeaveRepository {
@@ -165,12 +181,24 @@ abstract class LeaveRepository {
   Future<List<LeaveRequest>> forStudent(String studentId);
   Future<List<LeaveRequest>> forLecturer(String lecturerId);
   Future<void> review(String id, {required bool approved, String? note});
+
+  /// Sinh viên rút đơn còn đang chờ duyệt.
+  Future<void> cancel(String id);
+
+  /// Nội dung ảnh minh chứng, [path] lấy từ [LeaveRequest.attachments].
+  Future<Uint8List> attachment(String path);
 }
 
+/// Khuôn mặt là vector 256 số, không phải ảnh. Lỗi trả về là [AttendanceException].
 abstract class FaceRepository {
   Listenable get changes;
-  Future<bool> isRegistered(String userId);
-  Future<void> register(String userId);
-  Future<bool> verify(String userId);
-  Future<void> reset(String userId);
+  Future<FaceStatus> status(String userId);
+
+  /// Lần đầu có hiệu lực ngay, các lần sau phải chờ giảng viên duyệt.
+  Future<FaceStatus> register(String userId, List<double> face);
+  Future<bool> verify(String userId, List<double> face);
+
+  /// Giảng viên: yêu cầu đổi khuôn mặt đang chờ duyệt.
+  Future<List<ChangeRequest>> pendingChanges();
+  Future<void> reviewChange(String id, {required bool approve});
 }

@@ -5,12 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/round_icon_button.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/repositories/repositories.dart';
+import '../face_capture.dart';
 import '../viewmodel/face_viewmodel.dart';
 
 class FaceScreen extends StatelessWidget {
@@ -30,23 +31,32 @@ class FaceScreen extends StatelessWidget {
 class _FaceView extends StatelessWidget {
   const _FaceView();
 
+  Future<void> _capture(BuildContext context, FaceViewModel vm) async {
+    final face = await context.read<FaceCapture>().capture(context, register: true);
+    if (face != null) await vm.save(face);
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<FaceViewModel>();
     final c = context.colors;
-    final done = vm.phase == FacePhase.registered;
-    final capturing = vm.phase == FacePhase.capturing;
+    final status = vm.status;
+    final done = status?.registered ?? false;
+    final pending = status?.changePending ?? false;
 
-    final String title = switch (vm.phase) {
-      FacePhase.registered => 'Đã đăng ký khuôn mặt',
-      FacePhase.capturing => FaceViewModel.steps[vm.step],
+    final String title = switch ((vm.busy, done, pending)) {
+      (true, _, _) => status == null ? 'Đang tải' : 'Đang lưu khuôn mặt',
+      (_, _, true) => 'Đang chờ duyệt',
+      (_, true, _) => 'Đã đăng ký khuôn mặt',
       _ => 'Đăng ký khuôn mặt',
     };
-    final String hint = switch (vm.phase) {
-      FacePhase.registered => 'Từ giờ mỗi lần điểm danh sẽ được đối chiếu với khuôn mặt này.',
-      FacePhase.capturing => 'Bước ${vm.step + 1}/${FaceViewModel.steps.length}. Giữ yên trong giây lát.',
-      _ => 'Đối chiếu diễn ra ngay trên điện thoại của bạn, ảnh không được gửi đi đâu.',
-    };
+    final String hint = pending && !done
+        ? 'Khuôn mặt này giống với một tài khoản khác nên giảng viên cần xem lại. Bạn chưa điểm danh được cho tới khi được duyệt.'
+        : pending
+            ? 'Giảng viên cần duyệt khuôn mặt mới. Trong lúc chờ, bạn vẫn điểm danh bằng khuôn mặt cũ.'
+        : done
+            ? 'Mỗi lần điểm danh sẽ được đối chiếu với khuôn mặt này. Đăng ký lại thì phải chờ giảng viên duyệt.'
+            : 'Ở chỗ đủ sáng, bỏ khẩu trang, nhìn thẳng rồi quay đầu sang hai bên theo hướng dẫn. Ảnh không được lưu và không gửi đi.';
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
@@ -61,19 +71,11 @@ class _FaceView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Pressable(
-                  onTap: () => context.pop(),
-                  scale: 0.9,
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: const BoxDecoration(
-                      color: ScanColors.frame,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.arrow_back_rounded, color: ScanColors.text, size: 22),
+                RoundIconButton.onDark(
+                    icon: Icons.arrow_back_rounded,
+                    label: 'Quay lại',
+                    onTap: () => context.pop(),
                   ),
-                ),
                 const Spacer(),
                 Center(
                   child: SizedBox(
@@ -85,8 +87,8 @@ class _FaceView extends StatelessWidget {
                         CustomPaint(
                           size: const Size(270, 270),
                           painter: _StepRing(
-                            doneSteps: done ? 3 : (capturing ? vm.step : 0),
-                            active: capturing,
+                            doneSteps: done ? 3 : 0,
+                            active: vm.busy,
                             color: c.accent,
                             track: ScanColors.frame,
                           ),
@@ -125,27 +127,30 @@ class _FaceView extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                if (done) ...[
-                  AppButton(label: 'Xong', onTap: () => context.pop()),
-                  const SizedBox(height: 10),
+                if (vm.error != null) ...[
+                  Center(
+                    child: Text(
+                      vm.error!,
+                      textAlign: TextAlign.center,
+                      style: AppText.body(14, c.danger),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+                if (status == null)
+                  AppButton(label: 'Thử lại', loading: vm.busy, onTap: vm.load)
+                else ...[
+                  if (done) ...[
+                    AppButton(label: 'Xong', onTap: () => context.pop()),
+                    const SizedBox(height: 10),
+                  ],
                   AppButton(
-                    label: 'Đăng ký lại',
-                    kind: AppButtonKind.secondary,
-                    onTap: vm.redo,
+                    label: done || pending ? 'Đăng ký lại' : 'Bắt đầu đăng ký',
+                    kind: done || pending ? AppButtonKind.secondary : AppButtonKind.primary,
+                    loading: vm.busy,
+                    onTap: () => _capture(context, vm),
                   ),
-                ] else
-                  AppButton(
-                    label: capturing ? 'Đang ghi nhận…' : 'Bắt đầu đăng ký',
-                    loading: capturing,
-                    onTap: vm.phase == FacePhase.notRegistered ? vm.start : null,
-                  ),
-                const SizedBox(height: 12),
-                Center(
-                  child: Text(
-                    'Bản mô phỏng: chưa dùng camera.',
-                    style: AppText.body(12, ScanColors.muted),
-                  ),
-                ),
+                ],
               ],
             ),
           ),

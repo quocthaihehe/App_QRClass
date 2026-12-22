@@ -12,6 +12,7 @@ class ErrorCodes {
   static const authInvalidCredentials = 'AUTH_INVALID_CREDENTIALS';
   static const authRequired = 'AUTH_REQUIRED';
   static const authForbidden = 'AUTH_FORBIDDEN';
+  static const authTooManyTries = 'AUTH_TOO_MANY_TRIES';
 
   static const deviceRequired = 'DEVICE_REQUIRED';
   static const deviceMismatch = 'DEVICE_MISMATCH';
@@ -26,28 +27,46 @@ class ErrorCodes {
   static const qrInvalid = 'QR_INVALID';
   static const qrExpired = 'QR_EXPIRED';
   static const alreadyCheckedIn = 'ALREADY_CHECKED_IN';
-  static const locationRequired = 'LOCATION_REQUIRED';
-  static const checkinRevoked = 'CHECKIN_REVOKED';
+  static const checkinExpired = 'CHECKIN_EXPIRED';
+  static const markedAbsent = 'MARKED_ABSENT';
+
+  static const faceNotRegistered = 'FACE_NOT_REGISTERED';
+  static const faceMismatch = 'FACE_MISMATCH';
+  static const faceTooManyTries = 'FACE_TOO_MANY_TRIES';
+  static const faceChangeNotFound = 'FACE_CHANGE_NOT_FOUND';
 
   static const pairingInvalid = 'PAIRING_INVALID';
+
+  static const leaveExists = 'LEAVE_EXISTS';
+  static const leaveNotFound = 'LEAVE_NOT_FOUND';
+
+  static const surpriseNotFound = 'SURPRISE_NOT_FOUND';
+  static const surpriseExpired = 'SURPRISE_EXPIRED';
 
   /// Chỉ có ở phía app.
   static const networkOffline = 'NETWORK_OFFLINE';
   static const networkTimeout = 'NETWORK_TIMEOUT';
-  static const locationOff = 'LOCATION_OFF';
-  static const locationDenied = 'LOCATION_DENIED';
-  static const locationDeniedForever = 'LOCATION_DENIED_FOREVER';
-  static const locationTimeout = 'LOCATION_TIMEOUT';
-
-  /// Lỗi vị trí phía máy, xử lý bằng cách mở cài đặt hoặc thử lại.
-  static bool isLocation(String? code) =>
-      code == locationOff ||
-      code == locationDenied ||
-      code == locationDeniedForever ||
-      code == locationTimeout ||
-      code == locationRequired;
+  static const faceCancelled = 'FACE_CANCELLED';
   static const unknown = 'UNKNOWN';
 }
+
+/// Lỗi chung của mọi repository, [code] theo bảng mã lỗi ở trên.
+class RepositoryException implements Exception {
+  const RepositoryException(this.message, {this.code = ErrorCodes.unknown});
+
+  final String message;
+  final String code;
+
+  @override
+  String toString() => message;
+}
+
+/// Câu báo khi tải danh sách hay lưu thay đổi bị lỗi, khác câu dành cho lúc đang điểm danh.
+String describeLoadError(RepositoryException e) => switch (e.code) {
+      ErrorCodes.networkOffline => 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.',
+      ErrorCodes.networkTimeout => 'Máy chủ phản hồi chậm, hãy thử lại.',
+      _ => e.message,
+    };
 
 /// Cách hiển thị một mã lỗi trên màn kết quả: tiêu đề, câu giải thích, việc nên làm.
 class ErrorInfo {
@@ -121,41 +140,43 @@ ErrorInfo describeError(String code, {String? fallbackMessage}) {
         action: 'Đóng',
         retryable: false,
       );
-    case ErrorCodes.locationOff:
+    case ErrorCodes.markedAbsent:
       return const ErrorInfo(
-        title: 'Chưa bật vị trí',
-        message: 'Điểm danh cần ghi lại vị trí của bạn. Bật vị trí (GPS) rồi quét lại.',
-        icon: Icons.location_off_outlined,
-        action: 'Bật vị trí',
-      );
-    case ErrorCodes.locationDenied:
-    case ErrorCodes.locationRequired:
-      return const ErrorInfo(
-        title: 'Cần quyền vị trí',
-        message: 'QRClass chỉ lấy vị trí lúc bạn gửi điểm danh, để giảng viên biết bạn có ở trong lớp.',
-        icon: Icons.location_disabled_outlined,
-        action: 'Cho phép và quét lại',
-      );
-    case ErrorCodes.locationDeniedForever:
-      return const ErrorInfo(
-        title: 'Quyền vị trí đang bị chặn',
-        message: 'Bạn đã chặn quyền vị trí của QRClass. Mở Cài đặt, chọn Quyền, Vị trí, rồi cho phép khi dùng ứng dụng.',
-        icon: Icons.location_disabled_outlined,
-        action: 'Mở cài đặt',
-      );
-    case ErrorCodes.locationTimeout:
-      return const ErrorInfo(
-        title: 'Chưa lấy được vị trí',
-        message: 'GPS chưa bắt được tín hiệu. Đứng gần cửa sổ hoặc ra hành lang rồi quét lại.',
-        icon: Icons.gps_not_fixed_rounded,
-      );
-    case ErrorCodes.checkinRevoked:
-      return const ErrorInfo(
-        title: 'Lượt điểm danh đã bị gỡ',
-        message: 'Giảng viên đã gỡ lượt điểm danh của bạn ở buổi này. Nếu có nhầm lẫn, hãy báo trực tiếp giảng viên.',
-        icon: Icons.person_remove_outlined,
+        title: 'Bạn đã bị ghi vắng',
+        message: 'Giảng viên đã ghi bạn vắng buổi này. Hãy gặp giảng viên nếu cần sửa.',
+        icon: Icons.person_off_outlined,
         action: 'Đóng',
         retryable: false,
+      );
+    case ErrorCodes.checkinExpired:
+      return const ErrorInfo(
+        title: 'Quá thời gian xác thực',
+        message: 'Sau khi quét mã, bạn có 60 giây để xác thực khuôn mặt. Hãy quét lại mã đang chiếu.',
+        icon: Icons.hourglass_disabled_rounded,
+      );
+    case ErrorCodes.faceCancelled:
+      return const ErrorInfo(
+        title: 'Chưa xác thực khuôn mặt',
+        message: 'Lượt này chưa được ghi nhận vì chưa xong bước khuôn mặt.',
+        icon: Icons.face_retouching_off_rounded,
+      );
+    case ErrorCodes.faceNotRegistered:
+      return const ErrorInfo(
+        title: 'Chưa đăng ký khuôn mặt',
+        message: 'Vào Hồ sơ, chọn Khuôn mặt để đăng ký, rồi quét lại mã.',
+        icon: Icons.face_retouching_natural_rounded,
+      );
+    case ErrorCodes.faceMismatch:
+      return const ErrorInfo(
+        title: 'Khuôn mặt không khớp',
+        message: 'Đứng chỗ đủ sáng, bỏ khẩu trang và nhìn thẳng vào camera rồi thử lại.',
+        icon: Icons.no_accounts_rounded,
+      );
+    case ErrorCodes.faceTooManyTries:
+      return const ErrorInfo(
+        title: 'Sai khuôn mặt quá nhiều lần',
+        message: 'Hãy quét lại mã, hoặc nhờ giảng viên điểm danh tay.',
+        icon: Icons.gpp_bad_outlined,
       );
     case ErrorCodes.deviceMismatch:
       return const ErrorInfo(

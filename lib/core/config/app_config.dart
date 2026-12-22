@@ -1,22 +1,17 @@
-/// Cấu hình lúc build, truyền bằng --dart-define.
+/// Địa chỉ máy chủ lúc build, đổi được bằng --dart-define.
 ///
-/// Chạy với server thật (điện thoại cùng WiFi với laptop chạy server):
-///   flutter run --dart-define=API_BASE_URL=http://192.168.1.10:3000
-/// Máy ảo Android gọi laptop qua địa chỉ 10.0.2.2:
-///   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
-/// Không truyền API_BASE_URL thì app chạy bằng dữ liệu giả trên máy (Mock).
+/// `flutter run` không thêm gì thì nối tới server chạy trên chính laptop này,
+/// vì máy ảo Android gọi laptop qua 10.0.2.2. Điện thoại thật thì bấm "Đổi địa chỉ máy chủ"
+/// ở màn đăng nhập, hoặc: flutter run --dart-define=API_BASE_URL=http://192.168.1.10:3000
 class AppConfig {
   const AppConfig({required this.apiBaseUrl});
 
-  /// Đọc từ --dart-define. Rỗng nghĩa là dùng Mock.
-  factory AppConfig.fromEnvironment() =>
-      const AppConfig(apiBaseUrl: String.fromEnvironment('API_BASE_URL'));
+  factory AppConfig.fromEnvironment() => const AppConfig(apiBaseUrl: _built == '' ? emulatorUrl : _built);
 
-  const AppConfig.mock() : apiBaseUrl = '';
+  static const emulatorUrl = 'http://10.0.2.2:3000';
+  static const _built = String.fromEnvironment('API_BASE_URL');
 
   final String apiBaseUrl;
-
-  bool get useMock => apiBaseUrl.trim().isEmpty;
 
   /// Địa chỉ WebSocket tương ứng: http -> ws, https -> wss, thêm /ws.
   Uri get webSocketUri {

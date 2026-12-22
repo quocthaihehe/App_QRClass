@@ -14,7 +14,7 @@ class NetworkStatus extends ChangeNotifier {
     if (startListening) _start();
   }
 
-  /// Bản cố định luôn có mạng, dùng cho chế độ Mock và test.
+  /// Bản cố định luôn có mạng, dùng cho test.
   NetworkStatus.alwaysOnline() : _connectivity = null {
     _checked = true;
   }

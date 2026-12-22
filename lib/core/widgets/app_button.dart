@@ -36,8 +36,7 @@ class AppButton extends StatelessWidget {
     final enabled = onTap != null && !loading;
     return Pressable(
       onTap: enabled ? onTap : null,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
+      child: Container(
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         alignment: Alignment.center,

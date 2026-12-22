@@ -1,6 +1,6 @@
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
+import '../motion/motion.dart';
 import 'app_colors.dart';
 import 'app_palettes.dart';
 import 'app_typography.dart';
@@ -37,8 +37,7 @@ ThemeData buildAppTheme(PaletteSpec spec, Brightness brightness) {
     extensions: <ThemeExtension<dynamic>>[colors],
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: <TargetPlatform, PageTransitionsBuilder>{
-        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.android: QuickSlideTransitionsBuilder(),
       },
     ),
     bottomSheetTheme: BottomSheetThemeData(

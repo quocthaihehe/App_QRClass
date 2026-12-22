@@ -2,19 +2,40 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-/// Đồng hồ chạy mỗi giây. Chỉ bọc các widget cần đếm ngược bằng ValueListenableBuilder.
+/// Đồng hồ báo mỗi giây. Chỉ bọc các widget cần đếm ngược bằng ValueListenableBuilder.
 class Clock {
-  Clock() {
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      now.value = DateTime.now();
-    });
-  }
+  final SecondTicker now = SecondTicker();
 
-  final ValueNotifier<DateTime> now = ValueNotifier<DateTime>(DateTime.now());
+  void dispose() => now.dispose();
+}
+
+/// Bộ đếm chỉ chạy khi có widget đang nghe, không ai nghe thì tắt hẳn.
+class SecondTicker extends ChangeNotifier implements ValueListenable<DateTime> {
   Timer? _timer;
 
-  void dispose() {
+  @override
+  DateTime get value => DateTime.now();
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) => notifyListeners());
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) _stop();
+  }
+
+  void _stop() {
     _timer?.cancel();
-    now.dispose();
+    _timer = null;
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    super.dispose();
   }
 }

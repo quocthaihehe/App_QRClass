@@ -34,6 +34,9 @@
   .steps li { margin-left: 1.2em; }
   .state { font-size: 5vh; font-weight: 700; }
   .hint { font-size: 2.6vh; color: var(--muted); max-width: 46vw; line-height: 1.5; }
+  button { margin-top: 4vh; padding: 1.6vh 3vw; font-size: 2.4vh; font-weight: 600; font-family: inherit; color: var(--ink);
+           background: #FFFFFF; border: 2px solid var(--line); border-radius: 99px; cursor: pointer; }
+  button:hover, button:focus-visible { border-color: var(--accent); }
   footer { padding: 0 3vw 2vh; font-size: 2vh; color: var(--muted); display: flex;
     justify-content: space-between; }
   .dot { display: inline-block; width: 1.1vh; height: 1.1vh; border-radius: 50%;
@@ -80,24 +83,26 @@
   <div style="text-align:center">
     <div class="state" id="msgTitle"></div>
     <p class="hint" id="msgText" style="margin:2vh auto 0"></p>
+    <button id="again" type="button" hidden>Ghép buổi học khác</button>
   </div>
 </main>
 
 <footer>
   <span><span class="dot off" id="dot"></span><span id="conn">Đang kết nối</span></span>
-  <span>Không chiếu tên hay vị trí sinh viên lên màn hình này.</span>
+  <span>Không chiếu tên sinh viên lên màn hình này.</span>
 </footer>
 
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
   const KEY = 'qrclass.display';
-  let ws = null, expiresAt = 0, slotSeconds = 20, retry = 0;
+  let ws = null, expiresAt = 0, slotSeconds = 20, retry = 0, codeTimer = 0;
 
   function show(view) {
     for (const v of ['pairing', 'live', 'message']) $(v).hidden = v !== view;
   }
-  function message(title, text) {
+  function message(title, text, canRepair = false) {
+    $('again').hidden = !canRepair;
     $('msgTitle').textContent = title;
     $('msgText').textContent = text;
     show('message');
@@ -106,6 +111,17 @@
     $('dot').classList.toggle('off', !ok);
     $('conn').textContent = text;
   }
+
+  /** Bỏ buổi đang ghép và lấy mã ghép mới, dùng khi laptop chiếu sang buổi học sau. */
+  function repair() {
+    clearTimeout(codeTimer);
+    sessionStorage.removeItem(KEY);
+    $('pairQr').innerHTML = '';
+    expiresAt = 0;
+    retry = 0;
+    if (ws) ws.close(); // onclose sẽ nối lại và tạo mã mới
+  }
+  $('again').addEventListener('click', repair);
 
   async function newPairing() {
     const res = await fetch('/displays', { method: 'POST' });
@@ -116,6 +132,9 @@
     $('pairCode').textContent = p.code;
     $('course').textContent = '';
     show('pairing');
+    // Mã ghép có hạn: gần hết thì tự lấy mã mới, không để giảng viên quét phải mã chết.
+    clearTimeout(codeTimer);
+    codeTimer = setTimeout(() => { if (!$('pairing').hidden) repair(); }, Math.max(5000, p.validForMs - 15000));
     return p;
   }
 
@@ -141,17 +160,17 @@
         show('pairing');
       } else if (event === 'display.paired') {
         $('course').textContent = `${data.courseName} · ${data.room}`;
-        if (!data.isOpen) message('Chưa mở điểm danh', 'Mã QR sẽ hiện ngay khi giảng viên mở điểm danh trên điện thoại.');
+        if (!data.isOpen) message('Chưa mở điểm danh', 'Mã QR sẽ hiện ngay khi giảng viên mở điểm danh trên điện thoại.', true);
       } else if (event === 'display.qr') {
         $('qr').innerHTML = data.svg;
-        expiresAt = Date.parse(data.expiresAt);
+        expiresAt = Date.now() + data.validForMs;
         slotSeconds = data.slotSeconds;
         show('live');
       } else if (event === 'display.count') {
         $('attended').textContent = data.attended;
         $('roster').textContent = data.roster;
       } else if (event === 'display.closed') {
-        message('Đã đóng điểm danh', 'Giảng viên đã đóng điểm danh cho buổi này.');
+        message('Đã đóng điểm danh', 'Giảng viên đã đóng điểm danh cho buổi này.', true);
       } else if (event === 'error' && data.code === 'PAIRING_INVALID') {
         sessionStorage.removeItem(KEY);
         ws.close();

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/errors/app_error.dart';
+import '../../../core/viewmodel/load_view_model.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/attendance_record.dart';
 import '../../../data/models/class_session.dart';
@@ -27,7 +29,7 @@ class AttendeeRow {
   bool get present => effectiveStatus.isAttended;
 }
 
-class AttendeesViewModel extends ChangeNotifier {
+class AttendeesViewModel extends LoadViewModel {
   AttendeesViewModel({
     required this.sessionId,
     required this.lecturer,
@@ -53,8 +55,6 @@ class AttendeesViewModel extends ChangeNotifier {
   StreamSubscription<List<AttendanceRecord>>? _attendanceSub;
   StreamSubscription<SurpriseCheck?>? _surpriseSub;
   Timer? _countdownTimer;
-  Timer? _liveSimTimer;
-  bool _disposed = false;
 
   ClassSession? session;
   List<AppUser> _roster = const [];
@@ -62,15 +62,20 @@ class AttendeesViewModel extends ChangeNotifier {
   List<AttendeeRow> rows = const [];
   AttendeeFilter filter = AttendeeFilter.all;
   bool isOpen = false;
-  bool loading = true;
 
-  /// Mô phỏng luồng quét trực tiếp qua WebSocket (cập nhật mỗi ~2 giây).
-  bool autoLiveStream = false;
+  /// Đang gửi thay đổi trạng thái, để không bấm hai lần.
+  bool saving = false;
+
   DateTime? lastSyncedAt;
   final Map<String, DateTime> _justArrivedUntil = {};
 
   SurpriseCheck? surpriseCheck;
-  int surpriseSecondsLeft = 0;
+
+  /// Đếm ngược riêng, để mỗi giây chỉ vẽ lại con số chứ không dựng lại cả danh sách.
+  final ValueNotifier<int> surpriseLeft = ValueNotifier<int>(0);
+
+  /// Kết nối trực tiếp với server có đang thông không.
+  ValueListenable<bool> get live => _attendance.liveConnected;
 
   int get totalCount => rows.length;
   int get attendedCount => rows.where((r) => r.present).length;
@@ -101,39 +106,51 @@ class AttendeesViewModel extends ChangeNotifier {
     };
   }
 
+  /// Chỉ gửi điểm danh bất ngờ được trong giờ học.
+  bool get inClass => session?.isOngoing(DateTime.now()) ?? false;
+
   void setFilter(AttendeeFilter f) {
     filter = f;
-    notifyListeners();
+    notify();
   }
 
-  Future<void> load() async {
+  @override
+  Future<bool> fetch() async {
     final s = await _schedule.byId(sessionId);
-    final roster = await _attendance.roster();
+    if (s == null) {
+      throw const AttendanceException('Không tìm thấy buổi học này.', code: ErrorCodes.sessionNotFound);
+    }
+    final roster = await _attendance.roster(sessionId);
     final open = await _attendance.isOpen(sessionId);
     final records = await _attendance.forSession(sessionId);
-    final latestSurprise = await _surpriseChecks.latestForSession(sessionId);
-    if (_disposed) return;
+    final latest = await _surpriseChecks.latestForSession(sessionId);
+    if (disposed) return false;
     session = s;
     _roster = roster;
     isOpen = open;
     _records = records;
-    surpriseCheck = latestSurprise;
-    surpriseSecondsLeft = latestSurprise?.secondsLeft(DateTime.now()) ?? 0;
+    surpriseCheck = latest;
+    surpriseLeft.value = latest?.secondsLeft(DateTime.now()) ?? 0;
     lastSyncedAt = DateTime.now();
     _rebuildRows();
-    loading = false;
-    notifyListeners();
+    return true;
   }
 
   Future<void> _refreshSessionMeta() async {
-    final open = await _attendance.isOpen(sessionId);
-    if (_disposed || open == isOpen) return;
-    isOpen = open;
-    notifyListeners();
+    // Lần tải trước bị lỗi, giờ có mạng lại: tải cả màn.
+    if (loadError != null) return load();
+    try {
+      final open = await _attendance.isOpen(sessionId);
+      if (disposed || open == isOpen) return;
+      isOpen = open;
+      notify();
+    } on RepositoryException {
+      // Mất mạng: giữ trạng thái đang hiện, nối lại được thì hỏi lại.
+    }
   }
 
   void _onRecords(List<AttendanceRecord> records) {
-    if (_disposed) return;
+    if (disposed) return;
     final now = DateTime.now();
     final prevAttended = {
       for (final r in _records)
@@ -147,29 +164,25 @@ class AttendeesViewModel extends ChangeNotifier {
     _records = records;
     lastSyncedAt = now;
     _rebuildRows();
-    notifyListeners();
+    notify();
   }
 
   void _onSurprise(SurpriseCheck? check) {
-    if (_disposed) return;
+    if (disposed) return;
     surpriseCheck = check;
-    surpriseSecondsLeft = check?.secondsLeft(DateTime.now()) ?? 0;
+    surpriseLeft.value = check?.secondsLeft(DateTime.now()) ?? 0;
     _rebuildRows();
-    notifyListeners();
+    notify();
   }
 
   void _onTick() {
-    if (_disposed) return;
+    if (disposed) return;
     final now = DateTime.now();
     var changed = false;
 
-    if (surpriseCheck != null) {
-      final left = surpriseCheck!.secondsLeft(now);
-      if (left != surpriseSecondsLeft) {
-        surpriseSecondsLeft = left;
-        changed = true;
-      }
-    }
+    final wasRunning = surpriseLeft.value > 0;
+    surpriseLeft.value = surpriseCheck?.secondsLeft(now) ?? 0;
+    if (wasRunning != surpriseLeft.value > 0) changed = true;
 
     final expiredHighlights = _justArrivedUntil.entries
         .where((e) => !now.isBefore(e.value))
@@ -183,7 +196,7 @@ class AttendeesViewModel extends ChangeNotifier {
       changed = true;
     }
 
-    if (changed) notifyListeners();
+    if (changed) notify();
   }
 
   void _rebuildRows() {
@@ -200,64 +213,53 @@ class AttendeesViewModel extends ChangeNotifier {
     ];
   }
 
-  void toggleAutoLiveStream() {
-    autoLiveStream = !autoLiveStream;
-    _liveSimTimer?.cancel();
-    if (autoLiveStream) {
-      _liveSimTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
-        final picked = await simulateOne();
-        if (picked == null && !_disposed) {
-          autoLiveStream = false;
-          _liveSimTimer?.cancel();
-          notifyListeners();
-        }
-      });
+  /// Sửa tay trạng thái. Trả câu báo lỗi nếu không lưu được.
+  Future<String?> setStatus(AppUser student, AttendanceStatus status) async {
+    final s = session;
+    if (s == null || saving) return null;
+    saving = true;
+    try {
+      final record = await _attendance.markManual(
+        session: s,
+        student: student,
+        status: status,
+        editor: lecturer,
+      );
+      // Hiện ngay, không đợi bảng trực tiếp gửi về.
+      _records = [
+        for (final r in _records)
+          if (r.studentId != student.id) r,
+        record,
+      ];
+      _rebuildRows();
+      return null;
+    } on RepositoryException catch (e) {
+      return describeLoadError(e);
+    } finally {
+      saving = false;
+      notify();
     }
-    notifyListeners();
   }
 
-  Future<AttendanceRecord?> setStatus(AppUser student, AttendanceStatus status) async {
+  /// Gửi điểm danh bất ngờ. Trả câu báo lỗi nếu không gửi được.
+  Future<String?> triggerSurpriseCheck() async {
     final s = session;
     if (s == null) return null;
-    return _attendance.markManual(
-      session: s,
-      student: student,
-      status: status,
-      editor: lecturer,
-    );
-  }
-
-  Future<AppUser?> simulateOne() async {
-    final s = session;
-    if (s == null) return null;
-    return _attendance.simulateRandomStudent(s);
-  }
-
-  Future<SurpriseCheck?> triggerSurpriseCheck() async {
-    final s = session;
-    if (s == null) return null;
-    final check = await _surpriseChecks.trigger(session: s, lecturer: lecturer);
-    surpriseCheck = check;
-    surpriseSecondsLeft = check.secondsLeft(DateTime.now());
-    _rebuildRows();
-    notifyListeners();
-    return check;
-  }
-
-  Future<SurpriseResponse?> simulateSurpriseVerification() async {
-    final c = surpriseCheck;
-    if (c == null) return null;
-    return _surpriseChecks.simulateRandomVerification(c.id);
+    try {
+      _onSurprise(await _surpriseChecks.trigger(session: s, lecturer: lecturer));
+      return null;
+    } on RepositoryException catch (e) {
+      return describeLoadError(e);
+    }
   }
 
   @override
   void dispose() {
-    _disposed = true;
     _attendanceSub?.cancel();
     _surpriseSub?.cancel();
     _countdownTimer?.cancel();
-    _liveSimTimer?.cancel();
     _attendance.changes.removeListener(_refreshSessionMeta);
+    surpriseLeft.dispose();
     super.dispose();
   }
 }

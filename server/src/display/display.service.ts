@@ -74,6 +74,10 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (!code) throw new AppError(ErrorCode.SERVER_ERROR, 'Không tạo được mã ghép, thử lại.');
+    // Trang chiếu tạo mã mới mỗi lần mở, nên dọn các mã từ 2 ngày trước.
+    await this.db.query('DELETE FROM display_pairings WHERE created_at < $1', [
+      new Date(now - 2 * 86_400_000),
+    ]);
     const id = `dsp_${randomUUID()}`;
     const secret = randomBytes(24).toString('base64url');
     await this.db.query(
@@ -86,6 +90,7 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
       code,
       pairingSvg: await svg(`${PAIR_PREFIX}|${code}`),
       expiresAt: expiresAt.toISOString(),
+      validForMs: this.config.pairingTtlSeconds * 1000,
     };
   }
 
@@ -152,6 +157,7 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
       svg: await svg(ticket.token),
       expiresAt: ticket.expiresAt,
       slotSeconds: ticket.slotSeconds,
+      validForMs: ticket.validForMs,
     });
   }
 
@@ -159,8 +165,8 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
     const ids = [...this.realtime.connectedDisplayIds()];
     if (ids.length === 0) return [];
     const rows = await this.db.query<PairingRow>(
-      'SELECT * FROM display_pairings WHERE id = ANY($1) AND session_id IS NOT NULL',
-      [ids],
+      'SELECT * FROM display_pairings WHERE id IN (SELECT value FROM json_each($1)) AND session_id IS NOT NULL',
+      [JSON.stringify(ids)],
     );
     return sessionId ? rows.filter((r) => r.session_id === sessionId) : rows;
   }
@@ -185,7 +191,13 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
       for (const d of await this.pairedDisplays()) {
         if (this.lastSlot.get(d.id) === slot) continue;
         const state = await this.attendance.state(d.session_id!);
-        if (!state.isOpen) continue;
+        if (!state.isOpen) {
+          // Hết giờ học mà giảng viên quên đóng: trang chiếu cũng phải ngừng hiện mã.
+          if (this.lastSlot.delete(d.id)) {
+            this.realtime.publishDisplay(d.id, 'display.closed', { sessionId: d.session_id });
+          }
+          continue;
+        }
         await this.pushQr(d.id, d.session_id!);
       }
     } catch {

@@ -4,11 +4,11 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/config/app_config.dart';
-import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/qr_camera_view.dart';
+import '../../../core/widgets/round_icon_button.dart';
 import '../../../core/widgets/toast.dart';
 import '../../../data/repositories/repositories.dart';
 import '../viewmodel/pair_display_viewmodel.dart';
@@ -77,15 +77,10 @@ class _PairViewState extends State<_PairView> {
             children: [
               Row(
                 children: [
-                  Pressable(
+                  RoundIconButton.onDark(
+                    icon: Icons.arrow_back_rounded,
+                    label: 'Quay lại',
                     onTap: () => context.pop(),
-                    scale: 0.9,
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: const BoxDecoration(color: ScanColors.frame, shape: BoxShape.circle),
-                      child: const Icon(Icons.arrow_back_rounded, color: ScanColors.text, size: 22),
-                    ),
                   ),
                 ],
               ),
@@ -93,15 +88,13 @@ class _PairViewState extends State<_PairView> {
               Text('Ghép màn chiếu', style: AppText.display(30, ScanColors.text, spacing: -0.02)),
               const SizedBox(height: 6),
               Text(
-                config.useMock
-                    ? 'Màn chiếu cần chạy app với server. Bản dữ liệu mẫu chỉ dùng được mã dự phòng trên điện thoại.'
-                    : 'Trên laptop, mở ${config.apiBaseUrl}/present rồi quét mã ghép hiện trên đó.',
+                'Trên laptop, mở ${config.apiBaseUrl}/present rồi quét mã ghép hiện trên đó.',
                 style: AppText.body(14, ScanColors.muted, height: 1.4),
               ),
               const SizedBox(height: 22),
               Center(
                 child: QrCameraView(
-                  active: vm.scanning && !config.useMock,
+                  active: vm.scanning,
                   onDetect: vm.submit,
                 ),
               ),
@@ -152,7 +145,7 @@ class _PairViewState extends State<_PairView> {
                     child: AppButton(
                       label: 'Ghép',
                       loading: vm.phase == PairPhase.sending,
-                      onTap: config.useMock ? null : () => vm.submit(_code.text),
+                      onTap: () => vm.submit(_code.text),
                     ),
                   ),
                 ],

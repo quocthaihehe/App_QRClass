@@ -32,6 +32,10 @@ export function userToJson(u: UserRow) {
 /** Băm sẵn để so sánh khi email không tồn tại, giữ thời gian phản hồi như nhau. */
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
+/** Sai mật khẩu liên tiếp bao nhiêu lần thì khóa, và khóa trong bao lâu. */
+const MAX_PASSWORD_TRIES = 8;
+const PASSWORD_LOCK_MS = 60_000;
+
 interface DeviceChangeRow {
   id: string;
   user_id: string;
@@ -48,24 +52,46 @@ export class AuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  async findByEmail(email: string): Promise<UserRow | null> {
-    return this.db.one<UserRow>('SELECT * FROM users WHERE email = $1', [
-      email.trim().toLowerCase(),
+  /** Đăng nhập được bằng email hoặc mã số. Mã số trùng nhau thì phải dùng email. */
+  private async findByLogin(login: string): Promise<UserRow | null> {
+    const text = login.trim();
+    const byEmail = await this.db.one<UserRow>('SELECT * FROM users WHERE email = $1', [
+      text.toLowerCase(),
     ]);
+    if (byEmail) return byEmail;
+    const byCode = await this.db.query<UserRow>('SELECT * FROM users WHERE code = $1 COLLATE NOCASE', [text]);
+    return byCode.length === 1 ? byCode[0] : null;
   }
 
   async findById(id: string): Promise<UserRow | null> {
     return this.db.one<UserRow>('SELECT * FROM users WHERE id = $1', [id]);
   }
 
-  private async checkPassword(email: string, password: string): Promise<UserRow> {
-    const user = await this.findByEmail(email);
+  /**
+   * Số lần sai theo từng cặp địa chỉ mạng và email, để người dò mật khẩu bị chặn
+   * mà không khóa luôn chủ tài khoản đang ở máy khác.
+   */
+  private readonly failures = new Map<string, { count: number; until: number }>();
+
+  private async checkPassword(email: string, password: string, ip: string): Promise<UserRow> {
+    const now = Date.now();
+    if (this.failures.size > 5000) {
+      for (const [k, f] of this.failures) if (f.until <= now) this.failures.delete(k);
+    }
+    const key = `${ip}|${email.trim().toLowerCase()}`;
+    const before = this.failures.get(key);
+    const count = before && before.until > now ? before.count : 0;
+    if (count >= MAX_PASSWORD_TRIES) throw new AppError(ErrorCode.AUTH_TOO_MANY_TRIES);
+    // Tính là sai trước khi so mật khẩu, để gửi dồn nhiều request cùng lúc cũng bị đếm đủ.
+    this.failures.set(key, { count: count + 1, until: now + PASSWORD_LOCK_MS });
+    const user = await this.findByLogin(email);
     // So sánh cả khi không có user để thời gian phản hồi không lộ email nào tồn tại.
     const ok = await bcrypt.compare(
       password,
       user?.password_hash ?? DUMMY_HASH,
     );
     if (!user || !ok) throw new AppError(ErrorCode.AUTH_INVALID_CREDENTIALS);
+    this.failures.delete(key);
     return user;
   }
 
@@ -73,8 +99,8 @@ export class AuthService {
    * Đăng nhập. Sinh viên phải gửi mã thiết bị: lần đầu thì gắn tài khoản vào máy đó,
    * các lần sau máy khác sẽ bị chặn cho tới khi giảng viên duyệt yêu cầu đổi máy.
    */
-  async login(email: string, password: string, deviceId: string | null) {
-    const user = await this.checkPassword(email, password);
+  async login(email: string, password: string, deviceId: string | null, ip = '') {
+    const user = await this.checkPassword(email, password, ip);
     if (user.role === 'student') {
       if (!deviceId) throw new AppError(ErrorCode.DEVICE_REQUIRED);
       if (!user.device_id) {
@@ -111,8 +137,8 @@ export class AuthService {
   }
 
   /** Sinh viên bị chặn vì máy khác gửi yêu cầu đổi máy, xác thực bằng chính mật khẩu. */
-  async requestDeviceChange(email: string, password: string, deviceId: string) {
-    const user = await this.checkPassword(email, password);
+  async requestDeviceChange(email: string, password: string, deviceId: string, ip = '') {
+    const user = await this.checkPassword(email, password, ip);
     if (user.role !== 'student') throw new AppError(ErrorCode.AUTH_FORBIDDEN);
     if (user.device_id === deviceId) {
       throw new AppError(ErrorCode.VALIDATION_FAILED, 'Máy này đã được gắn với tài khoản.');
@@ -135,6 +161,19 @@ export class AuthService {
       [`dcr_${randomUUID()}`, user.id, deviceId],
     );
     return { id: row!.id, status: row!.status };
+  }
+
+  /** Giảng viên các môn mà chủ tài khoản này đang học. [email] có thể là mã số. */
+  async lecturersOf(email: string): Promise<string[]> {
+    const user = await this.findByLogin(email);
+    const rows = await this.db.query<{ id: string }>(
+      `SELECT DISTINCT c.lecturer_id AS id FROM users u
+         JOIN enrollments e ON e.student_id = u.id
+         JOIN courses c ON c.code = e.course_code
+        WHERE u.id = $1`,
+      [user?.id],
+    );
+    return rows.map((r) => r.id);
   }
 
   /** Yêu cầu đổi máy của sinh viên học các môn do giảng viên này dạy. */
@@ -168,7 +207,7 @@ export class AuthService {
            JOIN enrollments e ON e.student_id = r.user_id
            JOIN courses co ON co.code = e.course_code
           WHERE r.id = $1 AND co.lecturer_id = $2
-          LIMIT 1 FOR UPDATE OF r`,
+          LIMIT 1`,
         [id, lecturerId],
       );
       const req = res.rows[0];

@@ -13,7 +13,6 @@ dependencies:
   provider: any
   go_router: any
   shared_preferences: any
-  google_fonts: any
   qr_flutter: any
   crypto: any
   image_picker: any
@@ -22,13 +21,11 @@ dependencies:
   dio: any
   connectivity_plus: any
   flutter_secure_storage: any
+  camera: ^0.12.2
+  flutter_litert: ^4.5.0
   mobile_scanner: any
   web_socket_channel: any
   wakelock_plus: any
-  # Bước 3: vị trí GPS khi điểm danh, bản đồ điểm danh cho giảng viên (OpenStreetMap).
-  geolocator: any
-  flutter_map: '>=7.0.0 <10.0.0'
-  latlong2: any
 
 dev_dependencies:
   flutter_test:
@@ -37,3 +34,27 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/models/
+  # Bản rút gọn (Latin + tiếng Việt) của hai font mã nguồn mở, giấy phép OFL nằm cùng thư mục.
+  fonts:
+    - family: BricolageGrotesque
+      fonts:
+        - asset: assets/fonts/BricolageGrotesque-400.ttf
+          weight: 400
+        - asset: assets/fonts/BricolageGrotesque-500.ttf
+          weight: 500
+        - asset: assets/fonts/BricolageGrotesque-600.ttf
+          weight: 600
+        - asset: assets/fonts/BricolageGrotesque-700.ttf
+          weight: 700
+        - asset: assets/fonts/BricolageGrotesque-800.ttf
+          weight: 800
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-500.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMono-600.ttf
+          weight: 600
+        - asset: assets/fonts/JetBrainsMono-700.ttf
+          weight: 700

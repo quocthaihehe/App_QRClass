@@ -5,19 +5,21 @@ import 'package:provider/provider.dart';
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../core/utils/clock.dart';
 import '../../../core/utils/format.dart';
-import '../../../core/widgets/app_card.dart';
-import '../../../core/widgets/countdown_ring.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/load_error.dart';
 import '../../../core/widgets/nav_scroll_listener.dart';
 import '../../../core/widgets/qr_logo.dart';
+import '../../../core/widgets/round_icon_button.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../data/models/app_user.dart';
-import '../../../data/models/surprise_check.dart';
+import '../../../data/models/attendance_record.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../schedule/widgets/session_detail_sheet.dart';
+import '../../surprise/viewmodel/active_surprise_viewmodel.dart';
+import '../../surprise/widgets/surprise_banner.dart';
 import '../viewmodel/home_viewmodel.dart';
+import '../viewmodel/notifications_viewmodel.dart';
 import '../widgets/notification_sheet.dart';
 import '../widgets/ongoing_card.dart';
 import '../widgets/session_tile.dart';
@@ -29,13 +31,26 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (ctx) => HomeViewModel(
-        user: user,
-        schedule: ctx.read<ScheduleRepository>(),
-        attendance: ctx.read<AttendanceRepository>(),
-        surpriseChecks: ctx.read<SurpriseCheckRepository>(),
-      ),
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(
+          create: (ctx) => HomeViewModel(
+            user: user,
+            schedule: ctx.read<ScheduleRepository>(),
+            attendance: ctx.read<AttendanceRepository>(),
+          ),
+        ),
+        ChangeNotifierProvider(
+          lazy: false,
+          create: (ctx) => NotificationsViewModel(
+            user: user,
+            leaves: ctx.read<LeaveRepository>(),
+            surpriseChecks: ctx.read<SurpriseCheckRepository>(),
+            auth: ctx.read<AuthRepository>(),
+            face: ctx.read<FaceRepository>(),
+          ),
+        ),
+      ],
       child: const _HomeView(),
     );
   }
@@ -57,98 +72,115 @@ class _HomeView extends StatelessWidget {
         : vm.sessions;
 
     final on = vm.ongoing;
+    final surprise = context.watch<ActiveSurpriseViewModel?>()?.check;
     String buttonLabel = '';
     String? subLabel;
     if (on != null) {
       if (isStudent) {
-        final done = vm.checkedIn[on.id] ?? false;
+        final done = vm.statuses[on.id]?.isAttended ?? false;
         buttonLabel = done ? 'Đã điểm danh, xem lại' : 'Quét mã của lớp';
         subLabel = done ? 'Bạn đã có mặt' : null;
       } else {
         buttonLabel = 'Mở mã QR của lớp';
-        subLabel = '${vm.counts[on.id] ?? 0}/${vm.rosterSize} có mặt';
+        final count = vm.counts[on.id];
+        subLabel = count == null ? null : '${count.attended}/${count.roster} có mặt';
       }
     }
 
     return SafeArea(
       bottom: false,
       child: NavScrollListener(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 140),
-          children: [
-            Row(
-              children: [
-                const QrLogo(),
-                const Spacer(),
-                Pressable(
-                  onTap: () => showNotificationSheet(context, user),
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
-                    child: Icon(Icons.notifications_none_rounded, color: c.text, size: 22),
+        child: RefreshIndicator(
+          onRefresh: () => Future.wait([vm.load(), context.read<NotificationsViewModel>().load()]),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 140),
+            children: [
+              Row(
+                children: [
+                  const QrLogo(),
+                  const Spacer(),
+                  const _BellButton(),
+                ],
+              ),
+              const SizedBox(height: 22),
+              Text(
+                'Chào ${user.firstName}',
+                style: AppText.display(32, c.text, spacing: -0.02),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${weekdayLong[now.weekday - 1]}, ${dm(now)}',
+                style: AppText.body(15, c.muted),
+              ),
+              const SizedBox(height: 18),
+              _DayStrip(vm: vm),
+              const SizedBox(height: 20),
+              if (vm.hasData && vm.loadError != null)
+                StaleNotice(message: vm.loadError!, onRetry: vm.load),
+              if (surprise != null) ...[
+                SurpriseBanner(
+                  check: surprise,
+                  onVerify: () => context.push('/surprise/${surprise.id}'),
+                ),
+                const SizedBox(height: 16),
+              ],
+              if (on != null) ...[
+                OngoingCard(
+                  session: on,
+                  buttonLabel: buttonLabel,
+                  subLabel: subLabel,
+                  onPrimary: () => context.go('/qr'),
+                ),
+                const SizedBox(height: 26),
+              ],
+              SectionHeader(
+                title: vm.isToday ? 'Còn lại hôm nay' : 'Lịch ngày ${dm(vm.selectedDay)}',
+                action: 'Xem tuần',
+                onAction: () => context.go('/schedule'),
+              ),
+              const SizedBox(height: 12),
+              if (vm.loading)
+                const SizedBox(height: 80)
+              else if (!vm.hasData)
+                LoadErrorView(message: vm.loadError ?? '', onRetry: vm.load)
+              else if (list.isEmpty)
+                EmptyState(
+                  icon: Icons.free_breakfast_outlined,
+                  title: vm.isToday ? 'Hết lớp rồi' : 'Ngày này không có lớp',
+                  message: vm.isToday ? 'Không còn buổi nào trong hôm nay.' : null,
+                )
+              else
+                for (final s in list) ...[
+                  SessionTile(
+                    session: s,
+                    dim: s.hasEnded(now),
+                    chip: isStudent
+                        ? studentChip(s, vm.statuses[s.id], now)
+                        : lecturerChip(s, vm.counts[s.id], now),
+                    onTap: () => showSessionDetail(context, s, user),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 22),
-            Text(
-              'Chào ${user.firstName}',
-              style: AppText.display(32, c.text, spacing: -0.02),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${weekdayLong[now.weekday - 1]}, ${dm(now)}',
-              style: AppText.body(15, c.muted),
-            ),
-            const SizedBox(height: 18),
-            _DayStrip(vm: vm),
-            const SizedBox(height: 20),
-            if (isStudent && vm.activeSurprise != null) ...[
-              _SurpriseBanner(
-                check: vm.activeSurprise!,
-                onVerify: () => context.push('/surprise/${vm.activeSurprise!.id}'),
-              ),
-              const SizedBox(height: 16),
+                  const SizedBox(height: 10),
+                ],
             ],
-            if (on != null) ...[
-              OngoingCard(
-                session: on,
-                buttonLabel: buttonLabel,
-                subLabel: subLabel,
-                onPrimary: () => context.go('/qr'),
-              ),
-              const SizedBox(height: 26),
-            ],
-            SectionHeader(
-              title: vm.isToday ? 'Còn lại hôm nay' : 'Lịch ngày ${dm(vm.selectedDay)}',
-              action: 'Xem tuần',
-              onAction: () => context.go('/schedule'),
-            ),
-            const SizedBox(height: 12),
-            if (vm.loading)
-              const SizedBox(height: 80)
-            else if (list.isEmpty)
-              EmptyState(
-                icon: Icons.free_breakfast_outlined,
-                title: vm.isToday ? 'Hết lớp rồi' : 'Ngày này không có lớp',
-                message: vm.isToday ? 'Không còn buổi nào trong hôm nay.' : null,
-              )
-            else
-              for (final s in list) ...[
-                SessionTile(
-                  session: s,
-                  dim: s.hasEnded(now),
-                  chip: isStudent
-                      ? studentChip(s, vm.checkedIn[s.id] ?? false, now)
-                      : lecturerChip(s, vm.counts[s.id] ?? 0, vm.rosterSize, now),
-                  onTap: () => showSessionDetail(context, s, user),
-                ),
-                const SizedBox(height: 10),
-              ],
-          ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _BellButton extends StatelessWidget {
+  const _BellButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final waiting = context.select<NotificationsViewModel, bool>((n) => n.needsAction);
+    return RoundIconButton(
+      icon: Icons.notifications_none_rounded,
+      label: waiting ? 'Thông báo, có việc cần xử lý' : 'Thông báo',
+      badge: waiting,
+      onTap: () => showNotificationSheet(context, context.read<NotificationsViewModel>()),
     );
   }
 }
@@ -170,9 +202,7 @@ class _DayStrip extends StatelessWidget {
             child: Pressable(
               onTap: () => vm.selectDay(days[i]),
               scale: 0.92,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOut,
+              child: Container(
                 height: 64,
                 decoration: BoxDecoration(
                   color: sameDay(days[i], vm.selectedDay) ? c.accent : c.card,
@@ -210,76 +240,6 @@ class _DayStrip extends StatelessWidget {
           if (i < days.length - 1) const SizedBox(width: 6),
         ],
       ],
-    );
-  }
-}
-
-class _SurpriseBanner extends StatelessWidget {
-  const _SurpriseBanner({required this.check, required this.onVerify});
-
-  final SurpriseCheck check;
-  final VoidCallback onVerify;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final clock = context.read<Clock>();
-    return ValueListenableBuilder<DateTime>(
-      valueListenable: clock.now,
-      builder: (context, now, _) {
-        if (!check.isActive(now)) return const SizedBox.shrink();
-        final left = check.secondsLeft(now);
-        return AppCard(
-          padding: const EdgeInsets.all(18),
-          radius: 24,
-          border: true,
-          onTap: onVerify,
-          child: Row(
-            children: [
-              CountdownRing(
-                progress: left / check.durationSeconds,
-                color: c.warning,
-                track: c.line,
-                size: 52,
-                stroke: 5,
-                child: Text(
-                  '$left',
-                  style: AppText.mono(13, c.text, weight: FontWeight.w700),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Điểm danh bất ngờ · ${check.courseCode}',
-                      style: AppText.display(16, c.text, weight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Chạm để xác thực khuôn mặt trong ${left}s',
-                      style: AppText.body(13, c.muted),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: c.accent,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Text(
-                  'Xác thực',
-                  style: AppText.body(12, c.onAccent, weight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

@@ -4,8 +4,8 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qrclass/core/config/app_config.dart';
+import 'package:qrclass/core/config/server_settings.dart';
 import 'package:qrclass/core/errors/app_error.dart';
-import 'package:qrclass/core/location/location_service.dart';
 import 'package:qrclass/core/network/api_client.dart';
 import 'package:qrclass/core/network/network_status.dart';
 import 'package:qrclass/core/network/token_store.dart';
@@ -13,9 +13,10 @@ import 'package:qrclass/data/api/api_repositories.dart';
 import 'package:qrclass/data/api/realtime_client.dart';
 import 'package:qrclass/data/models/app_user.dart';
 import 'package:qrclass/data/models/attendance_record.dart';
-import 'package:qrclass/data/models/class_session.dart';
 import 'package:qrclass/data/models/qr_token.dart';
 import 'package:qrclass/data/repositories/repositories.dart';
+
+import 'support/qr_token_service.dart';
 
 /// Giả lập server: trả JSON theo đường dẫn, ghi lại request đã nhận.
 class _FakeAdapter implements HttpClientAdapter {
@@ -81,6 +82,11 @@ void main() {
         ErrorCodes.sessionNotFound,
         ErrorCodes.notEnrolled,
         ErrorCodes.alreadyCheckedIn,
+        ErrorCodes.checkinExpired,
+        ErrorCodes.faceNotRegistered,
+        ErrorCodes.faceMismatch,
+        ErrorCodes.faceTooManyTries,
+        ErrorCodes.faceCancelled,
         ErrorCodes.deviceMismatch,
         ErrorCodes.deviceChangePending,
         ErrorCodes.networkOffline,
@@ -198,40 +204,71 @@ void main() {
       );
     });
 
-    test('điểm danh trùng trả AttendanceException với mã ALREADY_CHECKED_IN', () async {
+    ApiAttendanceRepository attendance(_FakeAdapter adapter) {
+      final tokens = TokenStore.inMemory(token: 'jwt', userJson: _student);
+      return ApiAttendanceRepository(
+        _client(adapter, tokens),
+        RealtimeClient(uri: Uri.parse('ws://server.test/ws'), tokens: tokens),
+      );
+    }
+
+    const session = {
+      'id': 'MOB301-20261216-1230',
+      'courseCode': 'MOB301',
+      'courseName': 'Lập trình thiết bị di động',
+      'room': 'A2-05.03',
+      'lecturerId': 'gv1',
+      'lecturerName': 'Nguyễn Văn An',
+      'start': '2026-12-16T05:30:00.000Z',
+      'end': '2026-12-16T08:00:00.000Z',
+    };
+    final token = 'QRC2|MOB301-20261216-1230|1|${'a' * 22}';
+
+    test('điểm danh gồm hai bước: gửi mã lấy lượt quét, rồi gửi khuôn mặt', () async {
       final adapter = _FakeAdapter((o) {
+        final data = o.data as Map;
+        if (o.path == '/checkins/scan') {
+          expect(data['token'], token);
+          return (200, {'ticket': 'ci_1', 'seconds': 60, 'session': session});
+        }
         expect(o.path, '/checkins');
-        expect((o.data as Map)['token'], startsWith('QRC2|'));
+        expect(data['ticket'], 'ci_1');
+        expect(data['face'], [0.6, 0.8]);
         return (
-          409,
+          201,
           {
-            'error': {'code': 'ALREADY_CHECKED_IN', 'message': 'Bạn đã điểm danh buổi này rồi.'}
+            'id': 'att_1',
+            'sessionId': session['id'],
+            'studentId': 'sv1',
+            'studentName': 'Nguyễn Quốc Thái',
+            'courseCode': 'MOB301',
+            'courseName': session['courseName'],
+            'room': session['room'],
+            'sessionStart': session['start'],
+            'checkedAt': '2026-12-16T05:33:00.000Z',
+            'status': 'present',
+            'manual': false,
           }
         );
       });
-      final tokens = TokenStore.inMemory(token: 'jwt', userJson: _student);
-      final repo = ApiAttendanceRepository(
-        _client(adapter, tokens),
-        tokens,
-        RealtimeClient(uri: Uri.parse('ws://server.test/ws'), tokens: tokens),
-      );
-      final session = ClassSession(
-        id: 'MOB301-20261216-1230',
-        courseCode: 'MOB301',
-        courseName: 'Lập trình thiết bị di động',
-        room: 'A2-05.03',
-        lecturerId: 'gv1',
-        lecturerName: 'Nguyễn Văn An',
-        start: DateTime(2026, 12, 16, 12, 30),
-        end: DateTime(2026, 12, 16, 15),
-      );
+      final repo = attendance(adapter);
+      final student = AppUser.fromJson(_student);
+      final pass = await repo.scan(student: student, token: token);
+      expect(pass.session.id, session['id']);
+      expect(pass.timeLeft(DateTime.now()).inSeconds, inInclusiveRange(55, 60));
+      final rec = await repo.checkIn(student: student, pass: pass, face: [0.6, 0.8]);
+      expect(rec.status, AttendanceStatus.present);
+    });
+
+    test('điểm danh trùng trả AttendanceException với mã ALREADY_CHECKED_IN', () async {
+      final adapter = _FakeAdapter((_) => (
+            409,
+            {
+              'error': {'code': 'ALREADY_CHECKED_IN', 'message': 'Bạn đã điểm danh buổi này rồi.'}
+            }
+          ));
       await expectLater(
-        repo.checkIn(
-          student: AppUser.fromJson(_student),
-          session: session,
-          token: 'QRC2|MOB301-20261216-1230|1|${'a' * 22}',
-          location: LocationFix(lat: 10.8016, lng: 106.7147, accuracyM: 10, isMock: false, at: DateTime(2026)),
-        ),
+        attendance(adapter).scan(student: AppUser.fromJson(_student), token: token),
         throwsA(isA<AttendanceException>()
             .having((e) => e.code, 'code', ErrorCodes.alreadyCheckedIn)),
       );
@@ -246,6 +283,16 @@ void main() {
       expect(QrFormat.pairingCodeOf('QRCP|482915'), '482915');
       expect(QrFormat.pairingCodeOf(' 482915 '), '482915');
       expect(QrFormat.pairingCodeOf('48291'), isNull);
+    });
+
+    test('hạn của mã tính theo đồng hồ điện thoại, giờ server lệch cũng không sao', () {
+      final t = QrTicket.fromJson({
+        'token': 'QRC2|x|1|y',
+        'slotSeconds': 20,
+        'expiresAt': '2020-01-01T00:00:00.000Z',
+        'validForMs': 12000,
+      });
+      expect(t.secondsLeft(DateTime.now()), 12);
     });
 
     test('mã mock hết hạn đúng cuối chu kỳ', () {
@@ -265,10 +312,21 @@ void main() {
           'ws://192.168.1.10:3000/ws');
       expect(const AppConfig(apiBaseUrl: 'https://qr.example.com/').webSocketUri.toString(),
           'wss://qr.example.com/ws');
-      expect(const AppConfig.mock().useMock, isTrue);
+      // Không truyền --dart-define thì nối server trên laptop, không còn chế độ dữ liệu giả.
+      expect(AppConfig.fromEnvironment().apiBaseUrl, 'http://10.0.2.2:3000');
     });
 
-    test('đọc lượt điểm danh sửa tay không có tọa độ', () {
+    test('chuẩn hóa địa chỉ máy chủ người dùng nhập', () {
+      expect(ServerSettings.normalize(' 192.168.1.10 '), 'http://192.168.1.10:3000');
+      expect(ServerSettings.normalize('192.168.1.10:8080/'), 'http://192.168.1.10:8080');
+      expect(ServerSettings.normalize('http://10.0.2.2:3000'), 'http://10.0.2.2:3000');
+      expect(ServerSettings.normalize('https://qr.example.com'), 'https://qr.example.com');
+      expect(ServerSettings.normalize(''), isNull);
+      expect(ServerSettings.normalize('192.168 1.10'), isNull);
+      expect(ServerSettings.normalize('ftp://a'), isNull);
+    });
+
+    test('đọc lượt điểm danh sửa tay', () {
       final r = AttendanceRecord.fromJson({
         'id': 'a',
         'sessionId': 's',
@@ -281,15 +339,12 @@ void main() {
         'checkedAt': '2026-12-16T05:40:00.000Z',
         'status': 'excused',
         'manual': true,
-        'lat': null,
-        'lng': null,
         'editedById': 'gv1',
         'editedByName': 'Nguyễn Văn An',
         'editedAt': '2026-12-16T05:41:00.000Z',
       });
       expect(r.status, AttendanceStatus.excused);
       expect(r.isEdited, isTrue);
-      expect(r.lat, isNull);
     });
   });
 }

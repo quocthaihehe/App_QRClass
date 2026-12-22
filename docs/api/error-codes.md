@@ -10,12 +10,13 @@ App chọn tiêu đề và câu báo theo `code` (file `lib/core/errors/app_erro
 
 | Mã | HTTP | Khi nào | App báo gì |
 | --- | --- | --- | --- |
-| `VALIDATION_FAILED` | 400 | Thiếu trường, sai kiểu, khoảng ngày quá 62 ngày | Dữ liệu chưa hợp lệ |
+| `VALIDATION_FAILED` | 400, 413 | Thiếu trường, sai kiểu, khoảng ngày quá 62 ngày, nội dung quá lớn | Dữ liệu chưa hợp lệ |
 | `NOT_FOUND` | 404 | Đường dẫn không tồn tại | Không tìm thấy |
 | `SERVER_ERROR` | 500 | Lỗi không lường trước ở server | Máy chủ đang lỗi, thử lại sau |
 | `AUTH_INVALID_CREDENTIALS` | 401 | Sai email hoặc mật khẩu | Email hoặc mật khẩu chưa đúng |
 | `AUTH_REQUIRED` | 401 | Thiếu token, token hết hạn hoặc không hợp lệ | Đăng nhập lại |
 | `AUTH_FORBIDDEN` | 403 | Sai vai trò, hoặc không phải giảng viên của buổi | Không có quyền |
+| `AUTH_TOO_MANY_TRIES` | 429 | Sai mật khẩu 8 lần liên tiếp từ cùng một địa chỉ mạng | Thử lại sau 1 phút |
 | `DEVICE_REQUIRED` | 400 | Sinh viên đăng nhập hoặc điểm danh mà không gửi mã thiết bị | Lỗi app, cài lại |
 | `DEVICE_MISMATCH` | 403 | Tài khoản đã gắn với máy khác | Màn "Tài khoản đã gắn với máy khác", nút gửi yêu cầu đổi máy |
 | `DEVICE_CHANGE_PENDING` | 409 | Máy này đã gửi yêu cầu đổi máy, đang chờ duyệt | Chờ giảng viên duyệt |
@@ -27,17 +28,22 @@ App chọn tiêu đề và câu báo theo `code` (file `lib/core/errors/app_erro
 | `QR_INVALID` | 400 | Không phải mã QRClass, sai chữ ký, mã của buổi không tồn tại | Mã QR không hợp lệ |
 | `QR_EXPIRED` | 410 | Mã của chu kỳ cũ, quá thời gian ân hạn | Mã đã hết hạn, quét mã đang chiếu |
 | `ALREADY_CHECKED_IN` | 409 | Đã có lượt có mặt hoặc trễ cho buổi này | Bạn đã điểm danh rồi |
-| `LOCATION_REQUIRED` | 400 | Lượt điểm danh không kèm tọa độ hợp lệ | Cần quyền vị trí |
-| `CHECKIN_REVOKED` | 409 | Giảng viên đã gỡ lượt điểm danh của sinh viên ở buổi này | Lượt điểm danh đã bị gỡ |
+| `CHECKIN_EXPIRED` | 410 | Quá 60 giây từ lúc quét mà chưa xác thực khuôn mặt xong | Quá thời gian xác thực, quét lại mã |
+| `MARKED_ABSENT` | 409 | Giảng viên đã ghi vắng buổi này, quét lại cũng không đổi được | Bạn đã bị ghi vắng, gặp giảng viên |
+| `FACE_NOT_REGISTERED` | 409 | Quét mã khi chưa đăng ký khuôn mặt | Chưa đăng ký khuôn mặt, nút đăng ký ngay |
+| `FACE_MISMATCH` | 403 | Khuôn mặt không khớp với tài khoản | Khuôn mặt không khớp, nút chụp lại |
+| `FACE_TOO_MANY_TRIES` | 429 | Sai khuôn mặt quá 5 lần trong một lượt quét | Quét lại mã hoặc nhờ giảng viên điểm danh tay |
+| `FACE_CHANGE_NOT_FOUND` | 404 | Yêu cầu đổi khuôn mặt không tồn tại, đã xử lý hoặc không thuộc lớp của giảng viên | Không tìm thấy yêu cầu |
 | `PAIRING_INVALID` | 404 | Mã ghép trang chiếu sai, đã dùng hoặc hết hạn | Mã ghép không đúng |
+| `LEAVE_EXISTS` | 409 | Buổi này đã có đơn đang chờ hoặc đã duyệt | Bạn đã có đơn nghỉ cho buổi này |
+| `LEAVE_NOT_FOUND` | 404 | Đơn không tồn tại, không thuộc quyền xem, hoặc đã xử lý | Không tìm thấy đơn, tải lại danh sách |
+| `SURPRISE_NOT_FOUND` | 404 | Lượt điểm danh bất ngờ không tồn tại hoặc của lớp khác | Không tìm thấy lượt điểm danh bất ngờ |
+| `SURPRISE_EXPIRED` | 410 | Quá 60 giây của lượt điểm danh bất ngờ | Đã hết giờ xác thực |
 
-Các mã chỉ có ở phía app, không do server trả:
+Ba mã chỉ có ở phía app, không do server trả:
 
 | Mã | Khi nào |
 | --- | --- |
 | `NETWORK_OFFLINE` | Connectivity Plus báo không có mạng, hoặc Dio không kết nối được server |
-| `NETWORK_TIMEOUT` | Quá thời gian chờ (10 giây) sau khi đã thử lại |
-| `LOCATION_OFF` | Điện thoại tắt vị trí (GPS) |
-| `LOCATION_DENIED` | Người dùng từ chối quyền vị trí |
-| `LOCATION_DENIED_FOREVER` | Quyền vị trí bị chặn, phải mở Cài đặt để cấp lại |
-| `LOCATION_TIMEOUT` | GPS không trả vị trí trong 10 giây và không có vị trí nào trong 2 phút gần nhất |
+| `NETWORK_TIMEOUT` | Quá thời gian chờ: 5 giây để kết nối, 10 giây để nhận dữ liệu |
+| `FACE_CANCELLED` | Sinh viên đóng màn chụp khuôn mặt khi chưa xong |

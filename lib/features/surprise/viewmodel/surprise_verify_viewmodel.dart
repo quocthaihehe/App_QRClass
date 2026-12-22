@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/errors/app_error.dart';
 import '../../../core/utils/format.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/surprise_check.dart';
@@ -15,6 +16,7 @@ class SurpriseVerifyViewModel extends ChangeNotifier {
     required this.user,
     required SurpriseCheckRepository surpriseChecks,
     required FaceRepository face,
+    required this.captureFace,
   })  : _surpriseChecks = surpriseChecks,
         _face = face {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
@@ -23,6 +25,9 @@ class SurpriseVerifyViewModel extends ChangeNotifier {
 
   final String checkId;
   final AppUser user;
+
+  /// Mở màn chụp khuôn mặt, trả null nếu người dùng đóng hoặc hết giờ.
+  final Future<List<double>?> Function(Duration limit) captureFace;
   final SurpriseCheckRepository _surpriseChecks;
   final FaceRepository _face;
 
@@ -36,7 +41,16 @@ class SurpriseVerifyViewModel extends ChangeNotifier {
   DateTime? verifiedAt;
 
   Future<void> load() async {
-    final c = await _surpriseChecks.byId(checkId);
+    final SurpriseCheck? c;
+    try {
+      c = await _surpriseChecks.byId(checkId);
+    } on RepositoryException catch (e) {
+      if (_disposed) return;
+      error = describeLoadError(e);
+      phase = SurpriseVerifyPhase.error;
+      notifyListeners();
+      return;
+    }
     if (_disposed) return;
     check = c;
     if (c == null) {
@@ -75,9 +89,15 @@ class SurpriseVerifyViewModel extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
-  Future<void> verify({bool skipFace = false}) async {
-    if (phase == SurpriseVerifyPhase.verifying || check == null) return;
+  Future<void> verify() async {
+    if (phase == SurpriseVerifyPhase.verifying) return;
     error = null;
+    if (check == null) {
+      // Lần tải trước bị lỗi: nút này là "Thử lại".
+      phase = SurpriseVerifyPhase.loading;
+      notifyListeners();
+      return load();
+    }
 
     final now = DateTime.now();
     if (!check!.isActive(now)) {
@@ -86,38 +106,44 @@ class SurpriseVerifyViewModel extends ChangeNotifier {
       return;
     }
 
-    if (!skipFace && !await _face.isRegistered(user.id)) {
-      if (_disposed) return;
-      phase = SurpriseVerifyPhase.needFace;
-      notifyListeners();
-      return;
-    }
-
     phase = SurpriseVerifyPhase.verifying;
     notifyListeners();
-
-    final matched = skipFace ? true : await _face.verify(user.id);
-    if (_disposed) return;
-
     try {
+      // Hỏi trước khi chụp, để không bắt sinh viên chụp rồi mới báo là chưa đăng ký.
+      final status = await _face.status(user.id);
+      if (_disposed) return;
+      if (!status.registered) {
+        phase = SurpriseVerifyPhase.needFace;
+        notifyListeners();
+        return;
+      }
+      final face = await captureFace(check!.remaining(DateTime.now()));
+      if (_disposed) return;
+      if (face == null) {
+        phase = check!.isActive(DateTime.now()) ? SurpriseVerifyPhase.ready : SurpriseVerifyPhase.expired;
+        notifyListeners();
+        return;
+      }
       final updated = await _surpriseChecks.submitVerification(
         checkId: check!.id,
         student: user,
-        faceMatched: matched,
+        face: face,
       );
       if (_disposed) return;
       check = updated;
       verifiedAt = updated.responseFor(user.id)?.verifiedAt ?? DateTime.now();
       phase = SurpriseVerifyPhase.success;
-      notifyListeners();
-    } on AttendanceException catch (e) {
+    } on RepositoryException catch (e) {
       if (_disposed) return;
-      error = e.message;
+      error = switch (e.code) {
+        ErrorCodes.faceMismatch => describeError(e.code).message,
+        _ => describeLoadError(e),
+      };
       phase = check!.isActive(DateTime.now())
           ? SurpriseVerifyPhase.error
           : SurpriseVerifyPhase.expired;
-      notifyListeners();
     }
+    notifyListeners();
   }
 
   void dismissNeedFace() {

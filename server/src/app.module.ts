@@ -12,13 +12,20 @@ import {
   AttendanceController,
   AuthController,
   DisplayController,
+  FaceController,
   HealthController,
+  LeaveController,
   ScheduleController,
+  SurpriseController,
 } from './controllers';
 import { DbService } from './db/db.service';
 import { DisplayService } from './display/display.service';
+import { FaceService } from './face/face.service';
+import { LeaveService } from './leave/leave.service';
 import { RealtimeService } from './realtime/realtime.service';
 import { ScheduleService } from './schedule/schedule.service';
+import { DemoService } from './schedule/demo.service';
+import { SurpriseService } from './surprise/surprise.service';
 
 const config: AppConfig = loadConfig();
 
@@ -34,6 +41,9 @@ const config: AppConfig = loadConfig();
     AuthController,
     ScheduleController,
     AttendanceController,
+    FaceController,
+    LeaveController,
+    SurpriseController,
     DisplayController,
   ],
   providers: [
@@ -45,7 +55,11 @@ const config: AppConfig = loadConfig();
     ScheduleService,
     QrService,
     RealtimeService,
+    FaceService,
     AttendanceService,
+    DemoService,
+    LeaveService,
+    SurpriseService,
     DisplayService,
   ],
 })

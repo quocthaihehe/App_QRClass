@@ -9,6 +9,8 @@ export interface QrTicket {
   slot: number;
   slotSeconds: number;
   expiresAt: string;
+  /** Mã còn dùng được bao lâu. App đếm theo số này nên giờ điện thoại lệch cũng không sao. */
+  validForMs: number;
 }
 
 export interface ParsedQr {
@@ -45,11 +47,13 @@ export class QrService {
 
   issue(secret: string, sessionId: string, now: Date): QrTicket {
     const slot = this.slotOf(now);
+    const expiresAt = (slot + 1) * this.config.qrSlotSeconds * 1000;
     return {
       token: `${PREFIX}|${sessionId}|${slot}|${this.sign(secret, sessionId, slot)}`,
       slot,
       slotSeconds: this.config.qrSlotSeconds,
-      expiresAt: new Date((slot + 1) * this.config.qrSlotSeconds * 1000).toISOString(),
+      expiresAt: new Date(expiresAt).toISOString(),
+      validForMs: expiresAt - now.getTime(),
     };
   }
 

@@ -89,7 +89,7 @@ lib/
 ## 5. Package
 
 `provider`, `go_router`, `shared_preferences`, `google_fonts`, `flutter_animate`, `animations`, `qr_flutter` (vẽ mã QR, không dùng camera), `intl`, `uuid`, `crypto` (ký mã QR theo thời gian).
-Thêm sau: `mobile_scanner`, `google_mlkit_face_detection`, `geolocator`, `dynamic_color`.
+Thêm sau: `mobile_scanner`, `google_mlkit_face_detection`, `dynamic_color`.
 
 ## 6. Câu hỏi còn mở
 

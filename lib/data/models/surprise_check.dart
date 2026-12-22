@@ -21,7 +21,7 @@ class SurpriseResponse {
   factory SurpriseResponse.fromJson(Map<String, dynamic> j) => SurpriseResponse(
         studentId: j['studentId'] as String,
         studentName: j['studentName'] as String,
-        verifiedAt: DateTime.parse(j['verifiedAt'] as String),
+        verifiedAt: DateTime.parse(j['verifiedAt'] as String).toLocal(),
         faceMatched: j['faceMatched'] as bool,
       );
 }
@@ -106,6 +106,30 @@ class SurpriseCheck {
       createdAt: createdAt,
       expiresAt: expiresAt,
       responses: updated,
+    );
+  }
+
+  /// Dữ liệu từ server: hạn tính từ số mili giây còn lại theo đồng hồ của máy này.
+  factory SurpriseCheck.fromServer(Map<String, dynamic> j) {
+    final duration = Duration(seconds: (j['durationSeconds'] as num).toInt());
+    final remaining = Duration(milliseconds: (j['remainingMs'] as num).toInt());
+    final running = remaining > Duration.zero;
+    final created = DateTime.parse(j['createdAt'] as String).toLocal();
+    final expires = running ? DateTime.now().add(remaining) : created.add(duration);
+    return SurpriseCheck(
+      id: j['id'] as String,
+      sessionId: j['sessionId'] as String,
+      courseCode: j['courseCode'] as String,
+      courseName: j['courseName'] as String,
+      room: j['room'] as String,
+      lecturerId: j['lecturerId'] as String,
+      lecturerName: j['lecturerName'] as String,
+      createdAt: running ? expires.subtract(duration) : created,
+      // Máy chạy chậm hơn server thì lượt đã hết vẫn phải coi là hết.
+      expiresAt: running || expires.isBefore(DateTime.now()) ? expires : DateTime.now(),
+      responses: (j['responses'] as List)
+          .map((e) => SurpriseResponse.fromJson((e as Map).cast<String, dynamic>()))
+          .toList(),
     );
   }
 

@@ -32,16 +32,7 @@ const LECTURERS: [string, string, string, string][] = [
   ['gv3', 'Lê Thu Hà', 'gv3@qrclass.app', 'GV0125'],
 ];
 
-/** Tọa độ khuôn viên dùng chung với bản mock; bán kính phòng tính bằng mét. */
-const CAMPUS_LAT = 10.8016;
-const CAMPUS_LNG = 106.7147;
-const ROOMS: [string, number, number, number][] = [
-  ['A2-05.03', CAMPUS_LAT, CAMPUS_LNG, 80],
-  ['A2-04.07', CAMPUS_LAT, CAMPUS_LNG, 80],
-  ['B1-02.01', CAMPUS_LAT, CAMPUS_LNG, 80],
-  ['C1-01.02', CAMPUS_LAT, CAMPUS_LNG, 80],
-  ['D3-06.01', CAMPUS_LAT, CAMPUS_LNG, 80],
-];
+const ROOMS = ['A2-05.03', 'A2-04.07', 'B1-02.01', 'C1-01.02', 'D3-06.01'];
 
 const COURSES: [string, string, string][] = [
   ['MOB301', 'Lập trình thiết bị di động', 'gv1'],
@@ -84,13 +75,8 @@ export async function seedIfEmpty(db: DbService, schedule: ScheduleService): Pro
         [id, email, hash, name, code, DEPT],
       );
     }
-    for (const [code, lat, lng, r] of ROOMS) {
-      await c.query('INSERT INTO rooms (code, lat, lng, radius_m) VALUES ($1, $2, $3, $4)', [
-        code,
-        lat,
-        lng,
-        r,
-      ]);
+    for (const code of ROOMS) {
+      await c.query('INSERT INTO rooms (code) VALUES ($1)', [code]);
     }
     for (const [code, name, lecturer] of COURSES) {
       await c.query('INSERT INTO courses (code, name, lecturer_id) VALUES ($1, $2, $3)', [
@@ -122,7 +108,7 @@ export async function seedIfEmpty(db: DbService, schedule: ScheduleService): Pro
   await db.tx(async (c) => {
     for (let back = 14; back >= 1; back--) {
       const day = addDays(today, -back);
-      for (const s of await schedule.forDay(day, now)) {
+      for (const s of await schedule.forDay(day)) {
         let i = 0;
         for (const [sid] of SEED_STUDENTS) {
           i++;
@@ -134,8 +120,8 @@ export async function seedIfEmpty(db: DbService, schedule: ScheduleService): Pro
           const checkedAt = new Date(s.start.getTime() + (late ? 18 : 3 + (i % 6)) * 60_000);
           await c.query(
             `INSERT INTO attendance (id, session_id, student_id, course_code, course_name, room,
-                                     session_start, checked_at, status, manual, lat, lng)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, $10, $11)`,
+                                     session_start, checked_at, status, manual)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false)`,
             [
               `seed${n}`,
               s.id,
@@ -146,8 +132,6 @@ export async function seedIfEmpty(db: DbService, schedule: ScheduleService): Pro
               s.start,
               checkedAt,
               late ? 'late' : 'present',
-              CAMPUS_LAT,
-              CAMPUS_LNG,
             ],
           );
         }

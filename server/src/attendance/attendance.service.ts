@@ -6,18 +6,9 @@ import { UserRow, userToJson } from '../auth/auth.service';
 import { AppError, ErrorCode } from '../common/errors';
 import { APP_CONFIG, AppConfig } from '../config';
 import { DbService } from '../db/db.service';
-import {
-  AnchorSource,
-  chooseAnchor,
-  clampRadius,
-  classify,
-  GeoFix,
-  Geofence,
-  isValidFix,
-  usableAnchor,
-} from '../geo/geo';
+import { FaceService } from '../face/face.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { ClassSession, ScheduleService } from '../schedule/schedule.service';
+import { ClassSession, courseOf, ScheduleService, sessionToJson } from '../schedule/schedule.service';
 import { QrService, QrTicket } from './qr.service';
 
 export type AttendanceStatus = 'present' | 'late' | 'absent' | 'excused';
@@ -36,71 +27,38 @@ interface AttendanceRow {
   checked_at: Date;
   status: AttendanceStatus;
   manual: boolean;
-  lat: number | null;
-  lng: number | null;
-  accuracy_m: number | null;
-  is_mock: boolean | null;
   edited_by_id: string | null;
   edited_by_name: string | null;
   edited_at: Date | null;
-  revoked: boolean;
-  fence_lat: number | null;
-  fence_lng: number | null;
-  fence_radius_m: number | null;
+  is_demo: number;
 }
 
 interface StateRow {
   session_id: string;
   is_open: boolean;
   secret: string;
-  anchor_lat: number | null;
-  anchor_lng: number | null;
-  anchor_accuracy_m: number | null;
-  anchor_source: AnchorSource | null;
-  radius_m: number | null;
 }
 
-export interface GeofenceInput {
-  /** Đặt tâm tại vị trí này (điện thoại giảng viên). */
-  fix: GeoFix | null;
-  /** Đưa tâm về tọa độ phòng học. */
-  useRoom: boolean;
-  radiusM: number | null;
+interface TicketRow {
+  id: string;
+  session_id: string;
+  device_id: string;
+  scanned_at: Date;
+  expires_at: Date;
+  attempts: number;
 }
 
-export interface CheckInInput {
-  token: string;
-  lat: number | null;
-  lng: number | null;
-  accuracyM: number | null;
-  isMock: boolean | null;
-}
+/** Một lượt quét được thử khuôn mặt tối đa bao nhiêu lần. */
+const MAX_FACE_TRIES = 5;
 
 export type SessionChange = 'attendance' | 'opened' | 'closed';
 
-/**
- * Mỗi lượt kèm tâm và bán kính của buổi. Buổi chưa từng mở (dữ liệu cũ) lấy tọa độ phòng học,
- * nên khoảng cách luôn tính theo tâm hiện tại: giảng viên dời tâm thì mọi khoảng cách đổi theo.
- */
 const SELECT_RECORD = `
   SELECT a.*, u.name AS student_name,
-         COALESCE(ss.anchor_lat, r.lat) AS fence_lat,
-         COALESCE(ss.anchor_lng, r.lng) AS fence_lng,
-         COALESCE(ss.radius_m, r.radius_m) AS fence_radius_m
-    FROM attendance a
-    JOIN users u ON u.id = a.student_id
-    LEFT JOIN session_state ss ON ss.session_id = a.session_id
-    LEFT JOIN rooms r ON r.code = a.room`;
+         EXISTS (SELECT 1 FROM demo_ids d WHERE d.session_id = a.session_id) AS is_demo
+    FROM attendance a JOIN users u ON u.id = a.student_id`;
 
 export function recordToJson(r: AttendanceRow) {
-  const fence =
-    r.fence_lat === null || r.fence_lng === null || r.fence_radius_m === null
-      ? null
-      : { lat: r.fence_lat, lng: r.fence_lng, radiusM: r.fence_radius_m };
-  const geo = classify(
-    { lat: r.lat, lng: r.lng, accuracyM: r.accuracy_m, isMock: r.is_mock },
-    fence,
-  );
   return {
     id: r.id,
     sessionId: r.session_id,
@@ -113,16 +71,10 @@ export function recordToJson(r: AttendanceRow) {
     checkedAt: r.checked_at.toISOString(),
     status: r.status,
     manual: r.manual,
-    lat: r.lat,
-    lng: r.lng,
-    accuracyM: r.accuracy_m === null ? null : Math.round(r.accuracy_m),
-    isMock: r.is_mock === true,
-    distanceM: geo.distanceM,
-    zone: geo.zone,
-    revoked: r.revoked,
     editedById: r.edited_by_id,
     editedByName: r.edited_by_name,
     editedAt: r.edited_at ? r.edited_at.toISOString() : null,
+    isDemo: Boolean(r.is_demo),
   };
 }
 
@@ -135,6 +87,7 @@ export class AttendanceService {
     private readonly schedule: ScheduleService,
     private readonly qr: QrService,
     private readonly realtime: RealtimeService,
+    private readonly faces: FaceService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {
     realtime.onWatch(async ({ sessionId, socket }, user) => {
@@ -183,15 +136,11 @@ export class AttendanceService {
     return this.db.one<StateRow>('SELECT * FROM session_state WHERE session_id = $1', [sessionId]);
   }
 
+  /** Hết giờ học thì coi như đã đóng, dù giảng viên quên bấm đóng. */
   async state(sessionId: string) {
     const row = await this.stateRow(sessionId);
-    return { sessionId, isOpen: row?.is_open ?? false, geofence: fenceOf(row) };
-  }
-
-  /** Gửi trạng thái mới (có tâm) và bảng điểm danh tính lại khoảng cách. */
-  private async publishGeofence(sessionId: string): Promise<void> {
-    this.realtime.publishSession(sessionId, 'session.state', await this.state(sessionId));
-    await this.emit(sessionId, 'attendance');
+    const s = row?.is_open ? await this.schedule.byId(sessionId) : null;
+    return { sessionId, isOpen: s !== null && new Date() < s.end };
   }
 
   async recordsOf(sessionId: string): Promise<AttendanceRow[]> {
@@ -217,77 +166,67 @@ export class AttendanceService {
     return Number(row?.n ?? 0);
   }
 
-  private async enrolled(studentId: string, courseCode: string): Promise<boolean> {
+  async enrolled(studentId: string, courseCode: string): Promise<boolean> {
     return !!(await this.db.one(
       'SELECT 1 FROM enrollments WHERE student_id = $1 AND course_code = $2',
       [studentId, courseCode],
     ));
   }
 
-  // ---------- Giảng viên ----------
-
-  /**
-   * Mở điểm danh. [fix] là vị trí điện thoại giảng viên lúc bấm mở, có thể thiếu.
-   * Vị trí đủ tin cậy thì làm tâm mới. Không có thì giữ tâm cũ khi mở lại,
-   * hoặc dùng tọa độ phòng học khi mở lần đầu.
-   */
-  async open(sessionId: string, user: UserRow, fix: GeoFix | null = null) {
-    const s = await this.sessionForLecturer(sessionId, user);
-    if (new Date() >= s.end) throw new AppError(ErrorCode.SESSION_ENDED);
-    const prev = await this.stateRow(s.id);
-    const room = { lat: s.roomLat, lng: s.roomLng, radiusM: s.roomRadiusM };
-    const kept = fenceOf(prev);
-    const fence: Geofence =
-      !usableAnchor(fix) && kept ? kept : chooseAnchor(fix, room, prev?.radius_m);
-    await this.db.query(
-      `INSERT INTO session_state (session_id, is_open, secret, opened_at,
-                                  anchor_lat, anchor_lng, anchor_accuracy_m, anchor_source, radius_m)
-       VALUES ($1, true, $2, now(), $3, $4, $5, $6, $7)
-       ON CONFLICT (session_id) DO UPDATE
-         SET is_open = true, opened_at = now(),
-             anchor_lat = EXCLUDED.anchor_lat, anchor_lng = EXCLUDED.anchor_lng,
-             anchor_accuracy_m = EXCLUDED.anchor_accuracy_m,
-             anchor_source = EXCLUDED.anchor_source, radius_m = EXCLUDED.radius_m`,
-      [s.id, this.qr.newSecret(), fence.lat, fence.lng, fence.accuracyM, fence.source, fence.radiusM],
+  /** Mã của các sinh viên có tên trong lớp. */
+  async studentIds(courseCode: string): Promise<string[]> {
+    const rows = await this.db.query<{ student_id: string }>(
+      'SELECT student_id FROM enrollments WHERE course_code = $1',
+      [courseCode],
     );
-    await this.emit(s.id, 'opened');
-    if (kept && (kept.lat !== fence.lat || kept.lng !== fence.lng)) await this.emit(s.id, 'attendance');
-    return this.state(s.id);
+    return rows.map((r) => r.student_id);
   }
 
-  /**
-   * Giảng viên dời tâm về chỗ đang đứng, đưa tâm về phòng học hoặc đổi bán kính.
-   * Chỉ làm được sau khi buổi đã mở ít nhất một lần.
-   */
-  async updateGeofence(sessionId: string, user: UserRow, input: GeofenceInput) {
+  // ---------- Giảng viên ----------
+
+  /** Danh sách lớp của đúng môn trong buổi này. */
+  async rosterOf(sessionId: string, user: UserRow) {
     const s = await this.sessionForLecturer(sessionId, user);
-    const prev = await this.stateRow(s.id);
-    const current = fenceOf(prev);
-    if (!prev || !current) throw new AppError(ErrorCode.SESSION_NOT_OPEN);
-    const room = { lat: s.roomLat, lng: s.roomLng, radiusM: s.roomRadiusM };
-    const radius = input.radiusM === null ? current.radiusM : clampRadius(input.radiusM);
-    let next: Geofence = { ...current, radiusM: radius };
-    if (input.fix) {
-      if (!usableAnchor(input.fix)) {
-        const acc = input.fix.accuracyM === null ? '' : ` (sai số ${Math.round(input.fix.accuracyM)} m)`;
-        throw new AppError(
-          ErrorCode.VALIDATION_FAILED,
-          input.fix.isMock === true
-            ? 'Không dùng được vị trí giả lập làm tâm.'
-            : `Vị trí chưa đủ chính xác để làm tâm${acc}. Ra gần cửa sổ rồi thử lại.`,
-        );
-      }
-      next = chooseAnchor(input.fix, room, radius);
-    } else if (input.useRoom) {
-      next = chooseAnchor(null, room, radius);
-    }
-    await this.db.query(
-      `UPDATE session_state
-          SET anchor_lat = $2, anchor_lng = $3, anchor_accuracy_m = $4, anchor_source = $5, radius_m = $6
-        WHERE session_id = $1`,
-      [s.id, next.lat, next.lng, next.accuracyM, next.source, next.radiusM],
+    const rows = await this.db.query<UserRow>(
+      `SELECT u.* FROM users u JOIN enrollments e ON e.student_id = u.id
+        WHERE e.course_code = $1 ORDER BY u.code`,
+      [s.courseCode],
     );
-    await this.publishGeofence(s.id);
+    return rows.map(userToJson);
+  }
+
+  /** Số người có mặt và sĩ số của nhiều buổi trong một lần hỏi. Buổi của người khác thì bỏ qua. */
+  async counts(sessionIds: string[], user: UserRow) {
+    const courses = await this.schedule.coursesOf(user);
+    const mine = sessionIds.filter((id) => courses.has(courseOf(id)));
+    const attended = await this.db.query<{ session_id: string; n: number }>(
+      `SELECT session_id, count(*) AS n FROM attendance
+        WHERE session_id IN (SELECT value FROM json_each($1)) AND status IN ('present', 'late')
+        GROUP BY session_id`,
+      [JSON.stringify(mine)],
+    );
+    const roster = await this.db.query<{ course_code: string; n: number }>(
+      'SELECT course_code, count(*) AS n FROM enrollments GROUP BY course_code',
+    );
+    const bySession = new Map(attended.map((r) => [r.session_id, r.n]));
+    const byCourse = new Map(roster.map((r) => [r.course_code, r.n]));
+    return mine.map((id) => ({
+      sessionId: id,
+      attended: bySession.get(id) ?? 0,
+      roster: byCourse.get(courseOf(id)) ?? 0,
+    }));
+  }
+
+  async open(sessionId: string, user: UserRow) {
+    const s = await this.sessionForLecturer(sessionId, user);
+    if (new Date() >= s.end) throw new AppError(ErrorCode.SESSION_ENDED);
+    await this.db.query(
+      `INSERT INTO session_state (session_id, is_open, secret, opened_at)
+       VALUES ($1, true, $2, now())
+       ON CONFLICT (session_id) DO UPDATE SET is_open = true, opened_at = now()`,
+      [s.id, this.qr.newSecret()],
+    );
+    await this.emit(s.id, 'opened');
     return this.state(s.id);
   }
 
@@ -304,7 +243,9 @@ export class AttendanceService {
   /** Mã QR hiện tại của buổi đang mở. Chỉ giảng viên của buổi và trang chiếu đã ghép mới lấy được. */
   async ticketFor(sessionId: string, now = new Date()): Promise<QrTicket> {
     const row = await this.stateRow(sessionId);
-    if (!row?.is_open) throw new AppError(ErrorCode.SESSION_NOT_OPEN);
+    if (!row || !(await this.state(sessionId)).isOpen) {
+      throw new AppError(ErrorCode.SESSION_NOT_OPEN);
+    }
     return this.qr.issue(row.secret, sessionId, now);
   }
 
@@ -344,8 +285,7 @@ export class AttendanceService {
                                edited_by_id, edited_by_name, edited_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, true, $9, $10, now())
        ON CONFLICT (session_id, student_id) DO UPDATE
-         SET status = EXCLUDED.status, manual = true, revoked = false,
-             edited_by_id = EXCLUDED.edited_by_id,
+         SET status = EXCLUDED.status, manual = true, edited_by_id = EXCLUDED.edited_by_id,
              edited_by_name = EXCLUDED.edited_by_name, edited_at = now()`,
       [
         `att_${randomUUID()}`,
@@ -361,6 +301,7 @@ export class AttendanceService {
       ],
     );
     await this.emit(s.id, 'attendance');
+    this.realtime.notifyUsers([studentId], 'attendance');
     const row = await this.db.one<AttendanceRow>(
       `${SELECT_RECORD} WHERE a.session_id = $1 AND a.student_id = $2`,
       [s.id, studentId],
@@ -368,30 +309,10 @@ export class AttendanceService {
     return recordToJson(row!);
   }
 
-  /**
-   * Gỡ một lượt điểm danh (thường là lượt ngoài vòng). Lượt chuyển thành vắng và bị khóa:
-   * sinh viên không tự quét lại được, chỉ giảng viên sửa tay mới mở lại.
-   * Tọa độ được giữ để bản đồ vẫn hiện lượt đã gỡ.
-   */
-  async revoke(sessionId: string, studentId: string, editor: UserRow) {
-    const s = await this.sessionForLecturer(sessionId, editor);
-    const updated = await this.db.query<{ id: string }>(
-      `UPDATE attendance
-          SET status = 'absent', manual = true, revoked = true,
-              edited_by_id = $3, edited_by_name = $4, edited_at = now()
-        WHERE session_id = $1 AND student_id = $2 AND status IN ('present', 'late')
-        RETURNING id`,
-      [s.id, studentId, editor.id, editor.name],
-    );
-    if (updated.length === 0) {
-      throw new AppError(ErrorCode.NOT_FOUND, 'Sinh viên này chưa có lượt điểm danh để gỡ.');
-    }
-    await this.emit(s.id, 'attendance');
-    const row = await this.db.one<AttendanceRow>(
-      `${SELECT_RECORD} WHERE a.session_id = $1 AND a.student_id = $2`,
-      [s.id, studentId],
-    );
-    return recordToJson(row!);
+  /** Đơn nghỉ được duyệt: ghi "có phép", trừ khi sinh viên đã có mặt trong buổi đó. */
+  async excuse(s: ClassSession, studentId: string, editor: UserRow): Promise<void> {
+    if (await this.attended(s.id, studentId)) return;
+    await this.markManual(s.id, studentId, 'excused', editor);
   }
 
   // ---------- Sinh viên ----------
@@ -401,19 +322,58 @@ export class AttendanceService {
       `${SELECT_RECORD} WHERE a.student_id = $1 ORDER BY a.session_start DESC`,
       [user.id],
     );
-    return rows.map(recordToJson);
+    const out = [...rows.map(recordToJson), ...(await this.missed(user, rows))];
+    return out.sort((a, b) => b.sessionStart.localeCompare(a.sessionStart));
   }
 
   /**
+   * Buổi đã mở điểm danh, đã kết thúc mà sinh viên không có lượt nào thì là vắng.
+   * Buổi giảng viên không mở điểm danh và buổi mẫu thì không tính.
+   */
+  private async missed(user: UserRow, records: AttendanceRow[]) {
+    const known = new Set(records.map((r) => r.session_id));
+    const courses = await this.schedule.coursesOf(user);
+    const opened = await this.db.query<{ session_id: string }>(
+      'SELECT session_id FROM session_state WHERE opened_at IS NOT NULL',
+    );
+    const now = new Date();
+    const out: ReturnType<typeof recordToJson>[] = [];
+    for (const { session_id: id } of opened) {
+      if (known.has(id) || !courses.has(courseOf(id))) continue;
+      const s = await this.schedule.byId(id);
+      if (!s || s.isDemo || now < s.end) continue;
+      out.push({
+        id: `vang_${id}`,
+        sessionId: id,
+        studentId: user.id,
+        studentName: user.name,
+        courseCode: s.courseCode,
+        courseName: s.courseName,
+        room: s.room,
+        sessionStart: s.start.toISOString(),
+        checkedAt: s.end.toISOString(),
+        status: 'absent',
+        manual: false,
+        editedById: null,
+        editedByName: null,
+        editedAt: null,
+        isDemo: false,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Bước 1, ngay khi quét: kiểm tra mã trong lúc nó còn hạn rồi giữ chỗ để xác thực khuôn mặt.
+   * Nhờ vậy mã đổi trong lúc đang chụp mặt cũng không làm hỏng lượt điểm danh.
+   *
    * Kiểm tra theo thứ tự cố định để mỗi lượt sai chỉ nhận đúng một mã lỗi:
    * mã đúng dạng, buổi tồn tại, có tên trong lớp, buổi đang mở, chưa kết thúc,
-   * chữ ký đúng, mã còn hạn, đúng điện thoại đã gắn, chưa điểm danh, chưa bị gỡ,
-   * có vị trí. Lượt ngoài vòng vẫn được ghi, kèm khoảng cách để giảng viên xem trên bản đồ.
+   * chữ ký đúng, mã còn hạn, đúng điện thoại đã gắn, chưa điểm danh, đã có khuôn mặt.
    */
-  async checkIn(user: UserRow, deviceId: string | null, input: CheckInInput) {
-    if (user.role !== 'student') throw new AppError(ErrorCode.AUTH_FORBIDDEN);
+  async scan(user: UserRow, deviceId: string | null, token: string) {
     const now = new Date();
-    const qr = this.qr.parse(input.token);
+    const qr = this.qr.parse(token);
     if (!qr) throw new AppError(ErrorCode.QR_INVALID);
     const s = await this.schedule.byId(qr.sessionId);
     if (!s) throw new AppError(ErrorCode.QR_INVALID);
@@ -425,28 +385,76 @@ export class AttendanceService {
     if (!this.qr.isFresh(qr.slot, now)) throw new AppError(ErrorCode.QR_EXPIRED);
     if (!deviceId) throw new AppError(ErrorCode.DEVICE_REQUIRED);
     if (user.device_id !== deviceId) throw new AppError(ErrorCode.DEVICE_MISMATCH);
+    this.assertCanCheckIn(await this.statusOf(s.id, user.id));
+    if (!(await this.faces.isRegistered(user.id))) throw new AppError(ErrorCode.FACE_NOT_REGISTERED);
 
-    const late = now.getTime() > s.start.getTime() + this.config.lateAfterMinutes * 60_000;
+    const id = `ci_${randomUUID()}`;
+    const expiresAt = new Date(now.getTime() + this.config.checkinTtlSeconds * 1000);
+    await this.db.query(
+      `INSERT INTO checkin_tickets (id, session_id, student_id, device_id, scanned_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (session_id, student_id) DO UPDATE
+         SET id = EXCLUDED.id, device_id = EXCLUDED.device_id, scanned_at = EXCLUDED.scanned_at,
+             expires_at = EXCLUDED.expires_at, attempts = 0`,
+      [id, s.id, user.id, deviceId, now, expiresAt],
+    );
+    return { ticket: id, seconds: this.config.checkinTtlSeconds, session: sessionToJson(s) };
+  }
+
+  private async statusOf(sessionId: string, studentId: string): Promise<AttendanceStatus | null> {
+    const row = await this.db.one<{ status: AttendanceStatus }>(
+      'SELECT status FROM attendance WHERE session_id = $1 AND student_id = $2',
+      [sessionId, studentId],
+    );
+    return row?.status ?? null;
+  }
+
+  private async attended(sessionId: string, studentId: string): Promise<boolean> {
+    const status = await this.statusOf(sessionId, studentId);
+    return status !== null && ATTENDED.has(status);
+  }
+
+  /** Giảng viên đã ghi vắng thì quét lại mã cũng không đổi được, phải do giảng viên sửa. */
+  private assertCanCheckIn(status: AttendanceStatus | null): void {
+    if (status && ATTENDED.has(status)) throw new AppError(ErrorCode.ALREADY_CHECKED_IN);
+    if (status === 'absent') throw new AppError(ErrorCode.MARKED_ABSENT);
+  }
+
+  /** Bước 2: khuôn mặt khớp thì ghi nhận. Giờ điểm danh là giờ quét mã. */
+  async checkIn(user: UserRow, deviceId: string | null, ticketId: string, face: Float32Array) {
+    const ticket = await this.db.one<TicketRow>(
+      'SELECT * FROM checkin_tickets WHERE id = $1 AND student_id = $2',
+      [ticketId, user.id],
+    );
+    if (!ticket || new Date() >= ticket.expires_at) throw new AppError(ErrorCode.CHECKIN_EXPIRED);
+    if (ticket.device_id !== deviceId) throw new AppError(ErrorCode.DEVICE_MISMATCH);
+    const s = await this.sessionOr404(ticket.session_id);
+    // Tăng số lần thử trước khi so khớp, để gửi dồn nhiều request cùng lúc cũng không vượt giới hạn.
+    const tries = await this.db.one<{ attempts: number }>(
+      'UPDATE checkin_tickets SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts',
+      [ticket.id],
+    );
+    if (!tries) throw new AppError(ErrorCode.CHECKIN_EXPIRED);
+    if (tries.attempts > MAX_FACE_TRIES) throw new AppError(ErrorCode.FACE_TOO_MANY_TRIES);
+    if (!(await this.faces.matches(user.id, face))) throw new AppError(ErrorCode.FACE_MISMATCH);
+
+    const at = ticket.scanned_at;
+    const late = at.getTime() > s.start.getTime() + this.config.lateAfterMinutes * 60_000;
     const status: AttendanceStatus = late ? 'late' : 'present';
 
     await this.db.tx(async (c) => {
-      const existing = await c.query<{ status: AttendanceStatus; revoked: boolean }>(
-        'SELECT status, revoked FROM attendance WHERE session_id = $1 AND student_id = $2 FOR UPDATE',
+      const existing = await c.query<{ status: AttendanceStatus }>(
+        'SELECT status FROM attendance WHERE session_id = $1 AND student_id = $2',
         [s.id, user.id],
       );
-      const prev = existing.rows[0];
-      if (prev && ATTENDED.has(prev.status)) throw new AppError(ErrorCode.ALREADY_CHECKED_IN);
-      if (prev?.revoked) throw new AppError(ErrorCode.CHECKIN_REVOKED);
-      if (!isValidFix(input.lat, input.lng)) throw new AppError(ErrorCode.LOCATION_REQUIRED);
+      this.assertCanCheckIn(existing.rows[0]?.status ?? null);
       await c.query(
         `INSERT INTO attendance (id, session_id, student_id, course_code, course_name, room,
-                                 session_start, checked_at, status, manual,
-                                 lat, lng, accuracy_m, is_mock, device_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, $10, $11, $12, $13, $14)
+                                 session_start, checked_at, status, manual, device_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, $10)
          ON CONFLICT (session_id, student_id) DO UPDATE
            SET checked_at = EXCLUDED.checked_at, status = EXCLUDED.status, manual = false,
-               lat = EXCLUDED.lat, lng = EXCLUDED.lng, accuracy_m = EXCLUDED.accuracy_m,
-               is_mock = EXCLUDED.is_mock, device_id = EXCLUDED.device_id,
+               device_id = EXCLUDED.device_id,
                edited_by_id = NULL, edited_by_name = NULL, edited_at = NULL`,
         [
           `att_${randomUUID()}`,
@@ -456,12 +464,8 @@ export class AttendanceService {
           s.courseName,
           s.room,
           s.start,
-          now,
+          at,
           status,
-          input.lat,
-          input.lng,
-          input.accuracyM,
-          input.isMock,
           deviceId,
         ],
       );
@@ -473,17 +477,4 @@ export class AttendanceService {
     );
     return recordToJson(row!);
   }
-}
-
-function fenceOf(row: StateRow | null): Geofence | null {
-  if (!row || row.anchor_lat === null || row.anchor_lng === null || row.radius_m === null) {
-    return null;
-  }
-  return {
-    lat: row.anchor_lat,
-    lng: row.anchor_lng,
-    accuracyM: row.anchor_accuracy_m === null ? null : Math.round(row.anchor_accuracy_m),
-    source: row.anchor_source ?? 'room',
-    radiusM: row.radius_m,
-  };
 }

@@ -15,39 +15,33 @@ class OfflineBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final offline = context.select<NetworkStatus, bool>((n) => n.checked && n.isOffline);
+    if (!offline) return const SizedBox.shrink();
     final c = context.colors;
-    return AnimatedSize(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
-      alignment: Alignment.topCenter,
-      child: !offline
-          ? const SizedBox(width: double.infinity)
-          : Padding(
-              padding: margin,
-              child: Semantics(
-                liveRegion: true,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  decoration: BoxDecoration(
-                    color: c.danger,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 18),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Mất kết nối mạng. Chưa điểm danh được cho tới khi có mạng lại.',
-                          style: AppText.body(13, Colors.white, weight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
+    return Padding(
+      padding: margin,
+      child: Semantics(
+        liveRegion: true,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: c.danger,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Mất kết nối mạng. Chưa điểm danh được cho tới khi có mạng lại.',
+                  style: AppText.body(13, Colors.white, weight: FontWeight.w600),
                 ),
               ),
-            ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
