@@ -75,6 +75,13 @@ public final class Server {
             s.executeUpdate("CREATE TABLE IF NOT EXISTS leaves(id INTEGER PRIMARY KEY AUTOINCREMENT, student_id TEXT NOT NULL, session_id TEXT NOT NULL, submitted_name TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, FOREIGN KEY(student_id) REFERENCES users(id), FOREIGN KEY(session_id) REFERENCES sessions(id))");
             s.executeUpdate("INSERT OR IGNORE INTO users VALUES('sv1','Nguyễn Quốc Thái','sv@qrclass.app','student','2280601234')");
             s.executeUpdate("INSERT OR IGNORE INTO users VALUES('gv1','Nguyễn Văn An','gv@qrclass.app','lecturer','GV0123')");
+            // Giảng viên và sinh viên còn lại trong dữ liệu mẫu của app (lib/data/mock/mock_seed.dart).
+            s.executeUpdate("INSERT OR IGNORE INTO users VALUES('gv2','Trần Minh Khoa','gv2@qrclass.app','lecturer','GV0124'),('gv3','Lê Thu Hà','gv3@qrclass.app','lecturer','GV0125')");
+            s.executeUpdate("INSERT OR IGNORE INTO users VALUES" +
+                "('sv2','Trần Minh Anh','sv2@qrclass.app','student','2280601301'),('sv3','Lê Hoàng Phúc','sv3@qrclass.app','student','2280601302'),('sv4','Phạm Gia Hân','sv4@qrclass.app','student','2280601303')," +
+                "('sv5','Võ Thanh Tùng','sv5@qrclass.app','student','2280601304'),('sv6','Đặng Khánh Linh','sv6@qrclass.app','student','2280601305'),('sv7','Bùi Anh Khoa','sv7@qrclass.app','student','2280601306')," +
+                "('sv8','Ngô Thùy Dương','sv8@qrclass.app','student','2280601307'),('sv9','Huỳnh Đức Trí','sv9@qrclass.app','student','2280601308'),('sv10','Phan Bảo Ngọc','sv10@qrclass.app','student','2280601309')," +
+                "('sv11','Đỗ Minh Quân','sv11@qrclass.app','student','2280601310'),('sv12','Lý Tuấn Kiệt','sv12@qrclass.app','student','2280601311')");
         }
     }
 
@@ -92,6 +99,9 @@ public final class Server {
             }
             if (path.startsWith("/api/sessions/") && path.endsWith("/attendance") && method.equals("GET")) {
                 sessionAttendance(x, user, path.substring(14, path.length() - 11)); return;
+            }
+            if (path.startsWith("/api/sessions/") && path.endsWith("/attendance") && method.equals("POST")) {
+                markAttendance(x, user, path.substring(14, path.length() - 11)); return;
             }
             if (path.startsWith("/api/sessions/") && path.endsWith("/qr") && method.equals("GET")) {
                 issueQr(x, user, path.substring(14, path.length() - 3)); return;
@@ -204,6 +214,42 @@ public final class Server {
             }
         }
         reply(x,200,rows);
+    }
+    /** Giảng viên sửa tay: thêm hoặc bỏ một sinh viên trong danh sách của buổi mình dạy. */
+    private static void markAttendance(HttpExchange x, String user, String session) throws Exception {
+        JsonNode n = body(x);
+        String student = required(n, "studentId");
+        if (!n.path("present").isBoolean()) throw new IllegalArgumentException("Thiếu present");
+        try (Connection c = db()) {
+            if (!role(c, user).equals("lecturer")) { reply(x, 403, Map.of("error", "Chỉ giảng viên được sửa điểm danh")); return; }
+            if (!role(c, student).equals("student")) { reply(x, 404, Map.of("error", "Không tìm thấy sinh viên")); return; }
+            // Buổi học có thể chưa từng mở QR nên chưa có trong DB; tạo ở trạng thái đóng.
+            try (PreparedStatement p = c.prepareStatement("INSERT OR IGNORE INTO sessions(id,lecturer_id,course_name,starts_at,ends_at,is_open) VALUES(?,?,?,?,?,0)")) {
+                p.setString(1, session); p.setString(2, user); p.setString(3, required(n, "courseName"));
+                p.setString(4, Instant.parse(required(n, "startsAt")).toString());
+                p.setString(5, Instant.parse(required(n, "endsAt")).toString());
+                p.executeUpdate();
+            }
+            try (PreparedStatement p = c.prepareStatement("SELECT 1 FROM sessions WHERE id=? AND lecturer_id=?")) {
+                p.setString(1, session); p.setString(2, user);
+                try (ResultSet r = p.executeQuery()) {
+                    if (!r.next()) { reply(x, 403, Map.of("error", "Buổi học thuộc giảng viên khác")); return; }
+                }
+            }
+            if (n.path("present").asBoolean()) {
+                String method = n.path("simulated").asBoolean() ? "simulated" : "manual";
+                try (PreparedStatement p = c.prepareStatement("INSERT INTO attendance(session_id,student_id,checked_at,method) VALUES(?,?,?,?) ON CONFLICT(session_id,student_id) DO NOTHING")) {
+                    p.setString(1, session); p.setString(2, student);
+                    p.setString(3, Instant.now().toString()); p.setString(4, method);
+                    p.executeUpdate();
+                }
+            } else {
+                try (PreparedStatement p = c.prepareStatement("DELETE FROM attendance WHERE session_id=? AND student_id=?")) {
+                    p.setString(1, session); p.setString(2, student); p.executeUpdate();
+                }
+            }
+            reply(x, 200, Map.of("ok", true));
+        }
     }
     private static void issueQr(HttpExchange x, String user, String session) throws Exception {
         try (Connection c = db(); PreparedStatement p = c.prepareStatement("SELECT lecturer_id,is_open FROM sessions WHERE id=?")) {

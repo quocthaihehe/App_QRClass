@@ -22,7 +22,7 @@ Có thể chọn cổng backend và thiết bị cụ thể:
 
 Backend chỉ nghe trên máy tính tại `127.0.0.1`, không mở cổng ra mạng LAN. Trên Android emulator, app dùng `http://10.0.2.2:8080`. Với điện thoại cắm USB, chạy `adb reverse tcp:8080 tcp:8080` rồi dùng `--dart-define=API_BASE_URL=http://127.0.0.1:8080`. Bản debug chỉ cho HTTP tới hai địa chỉ loopback này; bản phát hành cần HTTPS.
 
-Tài khoản demo hiện có: `sv@qrclass.app`, `gv@qrclass.app`, mật khẩu chung `123456`. Tài khoản và lịch học vẫn lấy từ dữ liệu mẫu của Flutter; backend lưu phiên mở, QR, điểm danh, vector khuôn mặt và đơn nghỉ. Điểm danh thủ công, ảnh minh chứng trong đơn và lịch sử điểm danh mẫu cũ của Flutter chưa đồng bộ hoàn toàn sang backend.
+Tài khoản demo hiện có: `sv@qrclass.app`, `gv@qrclass.app`, mật khẩu chung `123456`. Tài khoản và lịch học vẫn lấy từ dữ liệu mẫu của Flutter; backend lưu phiên mở, QR, điểm danh, vector khuôn mặt và đơn nghỉ. Điểm danh thủ công và nút giả lập sinh viên cũng ghi vào backend. Ảnh minh chứng trong đơn và lịch sử điểm danh mẫu cũ của Flutter chưa đồng bộ sang backend.
 
 ## Luồng demo
 

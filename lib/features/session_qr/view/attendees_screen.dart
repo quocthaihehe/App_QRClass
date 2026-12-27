@@ -169,19 +169,33 @@ class _AttendeesView extends StatelessWidget {
               icon: Icons.person_add_alt_1_rounded,
               kind: AppButtonKind.secondary,
               onTap: () async {
-                final who = await vm.simulateOne();
-                if (context.mounted) {
-                  showToast(
-                    context,
-                    who == null ? 'Cả lớp đã có mặt' : '${who.name} vừa điểm danh',
-                  );
+                String message;
+                try {
+                  final who = await vm.simulateOne();
+                  message = who == null ? 'Cả lớp đã có mặt' : '${who.name} vừa điểm danh';
+                } catch (e) {
+                  message = e.toString();
                 }
+                if (context.mounted) showToast(context, message);
               },
             ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _setPresent(
+    BuildContext context,
+    AttendeesViewModel vm,
+    AttendeeRow row,
+    bool present,
+  ) async {
+    try {
+      await vm.setPresent(row.student, present);
+    } on AttendanceException catch (e) {
+      if (context.mounted) showToast(context, e.message);
+    }
   }
 
   Future<void> _edit(BuildContext context, AttendeesViewModel vm, AttendeeRow row) {
@@ -204,7 +218,7 @@ class _AttendeesView extends StatelessWidget {
                 label: 'Bỏ đánh dấu có mặt',
                 kind: AppButtonKind.danger,
                 onTap: () {
-                  vm.setPresent(row.student, false);
+                  _setPresent(context, vm, row, false);
                   Navigator.of(ctx).pop();
                 },
               )
@@ -212,7 +226,7 @@ class _AttendeesView extends StatelessWidget {
               AppButton(
                 label: 'Đánh dấu có mặt',
                 onTap: () {
-                  vm.setPresent(row.student, true);
+                  _setPresent(context, vm, row, true);
                   Navigator.of(ctx).pop();
                 },
               ),

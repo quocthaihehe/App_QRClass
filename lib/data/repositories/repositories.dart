@@ -19,6 +19,13 @@ class AttendanceException implements Exception {
   String toString() => message;
 }
 
+class LeaveException implements Exception {
+  const LeaveException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 /// Các interface này là ranh giới giữa ViewModel và nguồn dữ liệu.
 /// Hiện dùng bản mock lưu trên máy; sau này thay bằng Firebase hay API thì
 /// chỉ viết lớp mới implement lại, ViewModel và View giữ nguyên.

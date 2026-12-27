@@ -147,9 +147,6 @@ class MockAttendanceRepository implements AttendanceRepository {
     );
   }
 
-  bool _has(String studentId, String sessionId) => _db.attendance
-      .any((r) => r.studentId == studentId && r.sessionId == sessionId);
-
   @override
   Future<AttendanceRecord> checkIn({
     required AppUser student,
@@ -177,9 +174,46 @@ class MockAttendanceRepository implements AttendanceRepository {
 
   @override
   Future<List<AttendanceRecord>> forStudent(String studentId) async {
-    final list = _db.attendance.where((r) => r.studentId == studentId).toList()
-      ..sort((a, b) => b.sessionStart.compareTo(a.sessionStart));
-    return list;
+    final local = _db.attendance.where((r) => r.studentId == studentId).toList();
+    List<AttendanceRecord> list;
+    try {
+      final rows = await DemoApi.instance.request('GET', '/attendance') as List;
+      final server = <AttendanceRecord>[
+        for (final row in rows)
+          if (MockSeed.fromId(row['sessionId'] as String) case final session?)
+            _fromServer(row as Map, session, studentId),
+      ];
+      final ids = server.map((r) => r.sessionId).toSet();
+      // Máy chủ quyết định các buổi thật; trên máy chỉ giữ thêm lịch sử mẫu.
+      list = [
+        ...server,
+        ...local.where((r) => r.id.startsWith('seed') && !ids.contains(r.sessionId)),
+      ];
+    } on DemoApiException {
+      list = local; // Mất kết nối: dùng bản lưu trên máy.
+    }
+    return list..sort((a, b) => b.sessionStart.compareTo(a.sessionStart));
+  }
+
+  AttendanceRecord _fromServer(Map row, ClassSession session, String studentId) {
+    final at = DateTime.parse(row['checkedAt'] as String).toLocal();
+    return AttendanceRecord(
+      id: '${session.id}-$studentId',
+      sessionId: session.id,
+      studentId: studentId,
+      studentName: MockSeed.userById(studentId)?.name ?? studentId,
+      courseCode: session.courseCode,
+      courseName: session.courseName,
+      room: session.room,
+      sessionStart: session.start,
+      checkedAt: at,
+      status: at.isAfter(session.start.add(_lateAfter))
+          ? AttendanceStatus.late
+          : AttendanceStatus.present,
+      manual: row['method'] == 'manual',
+      lat: 0,
+      lng: 0,
+    );
   }
 
   @override
@@ -187,26 +221,9 @@ class MockAttendanceRepository implements AttendanceRepository {
     final session = MockSeed.fromId(sessionId);
     if (session == null) return const [];
     final rows = await DemoApi.instance.request('GET', '/sessions/$sessionId/attendance') as List;
-    return rows.map((row) {
-      final studentId = row['studentId'] as String;
-      final at = DateTime.parse(row['checkedAt'] as String).toLocal();
-      return AttendanceRecord(
-        id: '$sessionId-$studentId',
-        sessionId: sessionId,
-        studentId: studentId,
-        studentName: MockSeed.userById(studentId)?.name ?? studentId,
-        courseCode: session.courseCode,
-        courseName: session.courseName,
-        room: session.room,
-        sessionStart: session.start,
-        checkedAt: at,
-        status: at.isAfter(session.start.add(_lateAfter))
-            ? AttendanceStatus.late : AttendanceStatus.present,
-        manual: false,
-        lat: 0,
-        lng: 0,
-      );
-    }).toList();
+    return [
+      for (final row in rows) _fromServer(row as Map, session, row['studentId'] as String),
+    ];
   }
 
   @override
@@ -215,24 +232,33 @@ class MockAttendanceRepository implements AttendanceRepository {
     required AppUser student,
     required bool present,
   }) async {
-    if (present) {
-      if (_has(student.id, session.id)) return;
-      _db.attendance.add(_record(student, session, DateTime.now(), manual: true));
-    } else {
-      _db.attendance
-          .removeWhere((r) => r.studentId == student.id && r.sessionId == session.id);
+    await _mark(session, student, present: present);
+  }
+
+  Future<void> _mark(ClassSession session, AppUser student,
+      {required bool present, bool simulated = false}) async {
+    try {
+      await DemoApi.instance.request('POST', '/sessions/${session.id}/attendance', {
+        'studentId': student.id,
+        'present': present,
+        'simulated': simulated,
+        'courseName': session.courseName,
+        'startsAt': session.start.toUtc().toIso8601String(),
+        'endsAt': session.end.toUtc().toIso8601String(),
+      });
+    } on DemoApiException catch (e) {
+      throw AttendanceException(e.message);
     }
     _db.commit();
   }
 
   @override
   Future<AppUser?> simulateRandomStudent(ClassSession session) async {
-    final pending =
-        MockSeed.roster.where((u) => !_has(u.id, session.id)).toList();
+    final done = (await forSession(session.id)).map((r) => r.studentId).toSet();
+    final pending = MockSeed.roster.where((u) => !done.contains(u.id)).toList();
     if (pending.isEmpty) return null;
     final pick = pending[DateTime.now().microsecondsSinceEpoch % pending.length];
-    _db.attendance.add(_record(pick, session, DateTime.now(), manual: false));
-    _db.commit();
+    await _mark(session, pick, present: true, simulated: true);
     return pick;
   }
 }
@@ -252,15 +278,20 @@ class MockLeaveRepository implements LeaveRepository {
     required String reason,
     List<String> attachments = const [],
   }) async {
-    final data = await DemoApi.instance.request('POST', '/leaves', {
-      'sessionId': session.id,
-      'lecturerId': session.lecturerId,
-      'courseName': session.courseName,
-      'startsAt': session.start.toUtc().toIso8601String(),
-      'endsAt': session.end.toUtc().toIso8601String(),
-      'studentName': studentName.trim(),
-      'reason': reason.trim(),
-    });
+    final dynamic data;
+    try {
+      data = await DemoApi.instance.request('POST', '/leaves', {
+        'sessionId': session.id,
+        'lecturerId': session.lecturerId,
+        'courseName': session.courseName,
+        'startsAt': session.start.toUtc().toIso8601String(),
+        'endsAt': session.end.toUtc().toIso8601String(),
+        'studentName': studentName.trim(),
+        'reason': reason.trim(),
+      });
+    } on DemoApiException catch (e) {
+      throw LeaveException(e.message);
+    }
     final req = LeaveRequest(
       id: data['id'].toString(),
       studentId: student.id,

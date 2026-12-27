@@ -110,13 +110,23 @@ class _LeaveFormState extends State<_LeaveForm> {
       _submitting = true;
       _error = null;
     });
-    await widget.leaves.create(
-      student: widget.user,
-      session: picked,
-      studentName: _name.text,
-      reason: _reason.text,
-      attachments: List<String>.of(_photos),
-    );
+    try {
+      await widget.leaves.create(
+        student: widget.user,
+        session: picked,
+        studentName: _name.text,
+        reason: _reason.text,
+        attachments: List<String>.of(_photos),
+      );
+    } on LeaveException catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = e.message;
+        });
+      }
+      return;
+    }
     if (mounted) Navigator.of(context).pop(true);
   }
 
