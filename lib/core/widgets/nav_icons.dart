@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+/// Các biểu tượng của thanh điều hướng.
 enum NavIconKind { home, schedule, leave, qr }
 
 /// Icon vẽ tay trên lưới 24x24, nét 1.75, đầu nét tròn.
@@ -13,30 +14,34 @@ class NavIconPainter extends CustomPainter {
   });
 
   final NavIconKind kind;
-  final Color color;
-  final Color cut;
-  final double fill;
+  final Color color; // màu nét vẽ
+  final Color cut; // màu nét bên trong khi biểu tượng đã tô đặc
+  final double fill; // mức tô đặc
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 24);
+    canvas.scale(size.width / 24); // phóng lưới 24x24 ra đúng cỡ cần vẽ
+    // Bút vẽ viền
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.75
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..color = color;
+    // Bút tô bên trong
     final fillPaint = Paint()
       ..style = PaintingStyle.fill
       ..color = color.withValues(alpha: fill);
+    // Bút vẽ các vạch nằm bên trong hình
     final inner = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.75
       ..strokeCap = StrokeCap.round
       ..color = Color.lerp(color, cut, fill)!;
 
+    // moveTo: đặt bút, lineTo: kẻ đường thẳng, quadraticBezierTo: vẽ góc bo tròn
     switch (kind) {
-      case NavIconKind.home:
+      case NavIconKind.home: // ngôi nhà
         final p = Path()
           ..moveTo(4, 10.2)
           ..lineTo(12, 3.5)
@@ -52,14 +57,14 @@ class NavIconPainter extends CustomPainter {
           ..close();
         canvas.drawPath(p, fillPaint);
         canvas.drawPath(p, stroke);
-      case NavIconKind.schedule:
+      case NavIconKind.schedule: // tờ lịch
         final r = RRect.fromLTRBR(4, 5.5, 20, 20, const Radius.circular(3.5));
         canvas.drawRRect(r, fillPaint);
         canvas.drawRRect(r, stroke);
         canvas.drawLine(const Offset(4, 10.5), const Offset(20, 10.5), inner);
         canvas.drawLine(const Offset(8.5, 3.5), const Offset(8.5, 7), stroke);
         canvas.drawLine(const Offset(15.5, 3.5), const Offset(15.5, 7), stroke);
-      case NavIconKind.leave:
+      case NavIconKind.leave: // tờ đơn gập góc
         final p = Path()
           ..moveTo(7, 3.5)
           ..lineTo(14, 3.5)
@@ -75,7 +80,7 @@ class NavIconPainter extends CustomPainter {
         canvas.drawPath(p, stroke);
         canvas.drawLine(const Offset(8.5, 12.5), const Offset(15.5, 12.5), inner);
         canvas.drawLine(const Offset(8.5, 16), const Offset(13, 16), inner);
-      case NavIconKind.qr:
+      case NavIconKind.qr: // ba ô vuông lớn và hai chấm nhỏ
         final solid = Paint()
           ..style = PaintingStyle.fill
           ..color = color;
@@ -110,6 +115,7 @@ class NavIconPainter extends CustomPainter {
       old.kind != kind || old.color != color || old.cut != cut || old.fill != fill;
 }
 
+/// Widget hiện một biểu tượng ở trên.
 class NavIcon extends StatelessWidget {
   const NavIcon({
     super.key,

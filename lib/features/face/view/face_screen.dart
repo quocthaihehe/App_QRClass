@@ -1,28 +1,24 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/app_button.dart';
-import '../../../data/models/app_user.dart';
-import '../../../data/repositories/repositories.dart';
+import '../../../core/widgets/countdown_ring.dart';
+import '../../../core/widgets/small_buttons.dart';
 import '../data/face_capture.dart';
 import '../viewmodel/face_viewmodel.dart';
 
+/// Sinh viên đăng ký khuôn mặt, hoặc xin đổi khuôn mặt đã đăng ký.
 class FaceScreen extends StatelessWidget {
-  const FaceScreen({super.key, required this.user});
-
-  final AppUser user;
+  const FaceScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (ctx) => FaceViewModel(user: user, face: ctx.read<FaceRepository>()),
+      create: (context) => FaceViewModel(context.read()),
       child: const _FaceView(),
     );
   }
@@ -31,127 +27,107 @@ class FaceScreen extends StatelessWidget {
 class _FaceView extends StatelessWidget {
   const _FaceView();
 
+  /// Mở camera chụp khuôn mặt, chụp được thì gửi lên máy chủ.
+  Future<void> _register(BuildContext context, FaceViewModel vm) async {
+    final face = await captureFace(context);
+    if (face != null) await vm.register(face);
+  }
+
+  /// Câu giải thích dưới tiêu đề.
+  String _hint(FaceViewModel vm) {
+    if (vm.phase != FacePhase.registered) {
+      return 'Ảnh không được gửi lên máy chủ. App chỉ gửi dãy số đặc trưng của khuôn mặt, '
+          'và máy chủ mã hóa dãy số này khi lưu.';
+    }
+    if (vm.changeRequested) {
+      return 'Đã gửi yêu cầu đổi khuôn mặt. Khuôn mặt cũ vẫn dùng được đến khi giảng viên đồng ý.';
+    }
+    return 'Từ giờ mỗi lần điểm danh sẽ được đối chiếu với khuôn mặt này.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<FaceViewModel>();
     final c = context.colors;
-    final done = vm.phase == FacePhase.registered;
-    final capturing = vm.phase == FacePhase.capturing;
-
-    final String title = switch (vm.phase) {
-      FacePhase.registered => 'Đã đăng ký khuôn mặt',
-      FacePhase.capturing => 'Đang lưu khuôn mặt',
-      _ => 'Đăng ký khuôn mặt',
-    };
-    final String hint = switch (vm.phase) {
-      FacePhase.registered => 'Từ giờ mỗi lần điểm danh sẽ được đối chiếu với khuôn mặt này.',
-      FacePhase.capturing => 'Chụp khuôn mặt và tạo vector đặc trưng trên điện thoại.',
-      _ => 'Ảnh không được gửi lên máy chủ; vector đặc trưng sẽ được mã hóa khi lưu.',
-    };
+    final done = vm.phase == FacePhase.registered; // đã đăng ký
+    final saving = vm.phase == FacePhase.capturing; // đang lưu
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: Colors.transparent,
-      ),
+      value: SystemUiOverlayStyle.light, // chữ trắng trên thanh trạng thái vì nền tối
       child: Scaffold(
         backgroundColor: ScanColors.bg,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Pressable(
-                  onTap: () => context.pop(),
-                  scale: 0.9,
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: const BoxDecoration(
-                      color: ScanColors.frame,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.arrow_back_rounded, color: ScanColors.text, size: 22),
-                  ),
-                ),
+                const BackCircleButton(dark: true),
                 const Spacer(),
-                Center(
-                  child: SizedBox(
-                    width: 270,
-                    height: 270,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        CustomPaint(
-                          size: const Size(270, 270),
-                          painter: _StepRing(
-                            doneSteps: done ? 3 : 0,
-                            active: capturing,
-                            color: c.accent,
-                            track: ScanColors.frame,
-                          ),
-                        ),
-                        Container(
-                          width: 210,
-                          height: 210,
-                          decoration: const BoxDecoration(
-                            color: ScanColors.frame,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            done ? Icons.check_rounded : Icons.face_retouching_natural_rounded,
-                            size: done ? 96 : 88,
-                            color: done ? c.accent : ScanColors.muted,
-                          ),
-                        ),
-                      ],
+
+                // Hình tròn ở giữa: khuôn mặt, hoặc dấu tick khi đã đăng ký
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CountdownRing(
+                      progress: done ? 1 : 0,
+                      color: c.accent,
+                      track: ScanColors.frame,
+                      size: 250,
+                      stroke: 8,
                     ),
-                  ),
+                    CircleAvatar(
+                      radius: 100,
+                      backgroundColor: ScanColors.frame,
+                      child: Icon(
+                        done ? Icons.check_rounded : Icons.face_retouching_natural_rounded,
+                        size: 90,
+                        color: done ? c.accent : ScanColors.muted,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 32),
-                Center(
-                  child: Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: AppText.display(26, ScanColors.text, spacing: -0.02),
-                  ),
+
+                // Tiêu đề và giải thích
+                Text(
+                  done ? 'Đã đăng ký khuôn mặt' : 'Đăng ký khuôn mặt',
+                  textAlign: TextAlign.center,
+                  style: AppText.display(26, ScanColors.text, spacing: -0.02),
                 ),
                 const SizedBox(height: 8),
-                Center(
-                  child: Text(
-                    hint,
-                    textAlign: TextAlign.center,
-                    style: AppText.body(14, ScanColors.muted, height: 1.45),
-                  ),
+                Text(
+                  _hint(vm),
+                  textAlign: TextAlign.center,
+                  style: AppText.body(14, ScanColors.muted, height: 1.45),
                 ),
                 const Spacer(),
+
+                // Thông báo lỗi
+                if (vm.error != null) ...[
+                  Text(
+                    vm.error!,
+                    textAlign: TextAlign.center,
+                    style: AppText.body(13, c.danger, weight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
+                // Đã đăng ký: nút Xong và nút xin đổi. Chưa đăng ký: nút bắt đầu
                 if (done) ...[
                   AppButton(label: 'Xong', onTap: () => context.pop()),
                   const SizedBox(height: 10),
                   AppButton(
-                    label: 'Đăng ký lại',
+                    label: vm.changeRequested ? 'Đang chờ giảng viên duyệt' : 'Xin đổi khuôn mặt',
                     kind: AppButtonKind.secondary,
-                    onTap: vm.redo,
+                    onTap: vm.changeRequested ? null : vm.requestChange,
                   ),
                 ] else
                   AppButton(
-                    label: capturing ? 'Đang ghi nhận…' : 'Bắt đầu đăng ký',
-                    loading: capturing,
-                    onTap: vm.phase == FacePhase.notRegistered
-                        ? () async {
-                            final vector = await FaceCapture.instance.capture(context);
-                            if (context.mounted && vector != null) await vm.start(vector);
-                          }
-                        : null,
+                    label: 'Bắt đầu đăng ký',
+                    loading: saving,
+                    // Chưa biết trạng thái (đang tải) thì chưa cho bấm
+                    onTap: vm.phase == FacePhase.notRegistered ? () => _register(context, vm) : null,
                   ),
-                const SizedBox(height: 12),
-                Center(
-                  child: Text(
-                    vm.error ?? 'Đặt một khuôn mặt rõ nét trong khung hình.',
-                    style: AppText.body(12, ScanColors.muted),
-                  ),
-                ),
               ],
             ),
           ),
@@ -159,47 +135,4 @@ class _FaceView extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Vòng 3 cung, mỗi cung ứng với một bước. Cung đang làm sẽ chạy đầy dần.
-class _StepRing extends CustomPainter {
-  const _StepRing({
-    required this.doneSteps,
-    required this.active,
-    required this.color,
-    required this.track,
-  });
-
-  final int doneSteps;
-  final bool active;
-  final Color color;
-  final Color track;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stroke = 8.0;
-    final rect = (Offset.zero & size).deflate(stroke / 2);
-    const gap = 0.35;
-    const sweep = (math.pi * 2 - gap * 3) / 3;
-    for (var i = 0; i < 3; i++) {
-      Color col;
-      if (i < doneSteps) {
-        col = color;
-      } else if (i == doneSteps && active) {
-        col = color.withValues(alpha: 0.5);
-      } else {
-        col = track;
-      }
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
-        ..strokeCap = StrokeCap.round
-        ..color = col;
-      canvas.drawArc(rect, -math.pi / 2 + gap / 2 + i * (sweep + gap), sweep, false, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_StepRing old) =>
-      old.doneSteps != doneSteps || old.active != active || old.color != color || old.track != track;
 }

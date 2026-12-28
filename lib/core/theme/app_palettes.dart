@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+/// Tên các bảng màu người dùng chọn được trong Hồ sơ.
 enum PaletteId { orange, navy, paper }
 
+/// Sáu màu cơ bản của một bảng màu.
 class PaletteColors {
   const PaletteColors({
     required this.bg,
@@ -12,39 +14,39 @@ class PaletteColors {
     required this.onAccent,
   });
 
-  final Color bg;
-  final Color card;
-  final Color text;
-  final Color muted;
-  final Color accent;
-  final Color onAccent;
+  final Color bg; // nền màn hình
+  final Color card; // nền thẻ
+  final Color text; // chữ chính
+  final Color muted; // chữ phụ
+  final Color accent; // màu nhấn
+  final Color onAccent; // chữ trên màu nhấn
 }
 
+/// Một bảng màu đầy đủ, gồm bản sáng và bản tối.
 class PaletteSpec {
   const PaletteSpec({
     required this.id,
     required this.name,
-    required this.note,
     required this.light,
     required this.dark,
   });
 
-  final PaletteId id;
-  final String name;
-  final String note;
-  final PaletteColors light;
-  final PaletteColors dark;
+  final PaletteId id; // tên dùng để lưu lại lựa chọn
+  final String name; // tên hiện cho người dùng
+  final PaletteColors light; // màu khi nền sáng
+  final PaletteColors dark; // màu khi nền tối
 
+  /// Lấy bản sáng hoặc bản tối.
   PaletteColors of(Brightness b) => b == Brightness.dark ? dark : light;
 }
 
+/// Ba bảng màu của app. Mã màu viết dạng 0xFFRRGGBB.
 class AppPalettes {
   AppPalettes._();
 
   static const orange = PaletteSpec(
     id: PaletteId.orange,
     name: 'Cam gốc',
-    note: 'Nổi bật, năng động',
     light: PaletteColors(
       bg: Color(0xFFF2F4F7),
       card: Color(0xFFFFFFFF),
@@ -66,7 +68,6 @@ class AppPalettes {
   static const navy = PaletteSpec(
     id: PaletteId.navy,
     name: 'Xanh navy & vàng',
-    note: 'Chững chạc, học thuật',
     light: PaletteColors(
       bg: Color(0xFFF1F3F7),
       card: Color(0xFFFFFFFF),
@@ -88,7 +89,6 @@ class AppPalettes {
   static const paper = PaletteSpec(
     id: PaletteId.paper,
     name: 'Giấy thi & mực xanh',
-    note: 'Dịu mắt, như tờ đề thi',
     light: PaletteColors(
       bg: Color(0xFFF6F4EF),
       card: Color(0xFFFFFFFF),
@@ -107,7 +107,9 @@ class AppPalettes {
     ),
   );
 
+  /// Danh sách để hiện trong Hồ sơ.
   static const all = <PaletteSpec>[orange, navy, paper];
 
+  /// Tìm bảng màu theo tên.
   static PaletteSpec byId(PaletteId id) => all.firstWhere((p) => p.id == id);
 }

@@ -1,91 +1,67 @@
-import 'package:flutter/foundation.dart';
-
+import '../../../core/utils/base_view_model.dart';
 import '../../../core/utils/format.dart';
+import '../../../data/data_notifier.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/class_session.dart';
-import '../../../data/repositories/repositories.dart';
+import '../../../data/remote/demo_api.dart';
+import '../../../data/repositories/schedule_repository.dart';
+import 'session_status.dart';
 
-class ScheduleViewModel extends ChangeNotifier {
-  ScheduleViewModel({
-    required this.user,
-    required ScheduleRepository schedule,
-    required AttendanceRepository attendance,
-  })  : _schedule = schedule,
-        _attendance = attendance {
-    _merged = Listenable.merge([schedule.changes, attendance.changes]);
-    _merged.addListener(load);
+/// Dữ liệu của màn Lịch học (xem theo tuần).
+class ScheduleViewModel extends BaseViewModel {
+  ScheduleViewModel(this.user, this._schedule, this.status, this._notifier) {
+    _notifier.addListener(load);
     load();
   }
 
   final AppUser user;
   final ScheduleRepository _schedule;
-  final AttendanceRepository _attendance;
-  late final Listenable _merged;
-  bool _disposed = false;
+  final SessionStatus status;
+  final DataNotifier _notifier;
 
-  DateTime weekStart = mondayOf(DateTime.now());
-  List<MapEntry<DateTime, List<ClassSession>>> days = const [];
-  Map<String, bool> checkedIn = {};
-  Map<String, int> counts = {};
-  int rosterSize = 0;
+  DateTime weekStart = mondayOf(DateTime.now()); // thứ hai của tuần đang xem
+  Map<DateTime, List<ClassSession>> days = {}; // ngày -> các buổi trong ngày đó
   bool loading = true;
+  String? error;
 
+  DateTime get weekEnd => addDays(weekStart, 6); // chủ nhật
   bool get isThisWeek => sameDay(weekStart, mondayOf(DateTime.now()));
-  DateTime get weekEnd => addDays(weekStart, 6);
 
-  void shiftWeek(int delta) {
-    weekStart = addDays(weekStart, 7 * delta);
-    notifyListeners();
+  /// Chuyển tuần: -1 là tuần trước, 1 là tuần sau.
+  void shiftWeek(int weeks) {
+    weekStart = addDays(weekStart, 7 * weeks);
     load();
   }
 
   void goToThisWeek() {
     weekStart = mondayOf(DateTime.now());
-    notifyListeners();
     load();
   }
 
   Future<void> load() async {
-    final start = weekStart;
-    final result = <MapEntry<DateTime, List<ClassSession>>>[];
-    final checked = <String, bool>{};
-    final cnt = <String, int>{};
-    var roster = rosterSize;
-
-    Set<String> done = <String>{};
-    if (user.role == UserRole.student) {
-      done = (await _attendance.forStudent(user.id)).map((e) => e.sessionId).toSet();
-    } else {
-      roster = (await _attendance.roster()).length;
-    }
-
+    days = {};
+    final all = <ClassSession>[]; // tất cả buổi học trong tuần
     for (var i = 0; i < 7; i++) {
-      final day = addDays(start, i);
-      final list = await _schedule.sessionsOn(day, user);
-      if (list.isEmpty) continue;
-      result.add(MapEntry(day, list));
-      for (final s in list) {
-        if (user.role == UserRole.student) {
-          checked[s.id] = done.contains(s.id);
-        } else {
-          cnt[s.id] = (await _attendance.forSession(s.id)).length;
-        }
-      }
+      final day = addDays(weekStart, i);
+      final sessions = _schedule.sessionsOn(day, user);
+      if (sessions.isEmpty) continue; // ngày không có lớp thì không hiện
+      days[day] = sessions;
+      all.addAll(sessions);
     }
-
-    if (_disposed || start != weekStart) return;
-    days = result;
-    checkedIn = checked;
-    counts = cnt;
-    rosterSize = roster;
+    notifyListeners();
+    try {
+      await status.load(all); // hỏi máy chủ trạng thái của các buổi
+      error = null;
+    } on AppException catch (e) {
+      error = e.message;
+    }
     loading = false;
     notifyListeners();
   }
 
   @override
   void dispose() {
-    _disposed = true;
-    _merged.removeListener(load);
+    _notifier.removeListener(load);
     super.dispose();
   }
 }

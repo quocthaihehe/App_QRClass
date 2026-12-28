@@ -4,51 +4,43 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_palettes.dart';
 import 'app_theme.dart';
 
+/// Giữ lựa chọn giao diện (bảng màu, sáng hay tối) và lưu lại trên máy.
 class ThemeController extends ChangeNotifier {
   ThemeController(this._prefs) {
-    final savedPalette = _prefs.getString(_kPalette);
+    // Đọc lựa chọn đã lưu. Chưa lưu lần nào thì giữ giá trị mặc định
+    final savedPalette = _prefs.getString(_paletteKey);
     for (final id in PaletteId.values) {
-      if (id.name == savedPalette) _palette = id;
+      if (id.name == savedPalette) paletteId = id;
     }
-    final savedMode = _prefs.getString(_kMode);
-    for (final m in ThemeMode.values) {
-      if (m.name == savedMode) _mode = m;
+    final savedMode = _prefs.getString(_modeKey);
+    for (final value in ThemeMode.values) {
+      if (value.name == savedMode) mode = value;
     }
-    _rebuild();
   }
 
-  static const _kPalette = 'qrclass.theme.palette';
-  static const _kMode = 'qrclass.theme.mode';
+  // Tên của hai ô nhớ trên máy
+  static const _paletteKey = 'qrclass.theme.palette';
+  static const _modeKey = 'qrclass.theme.mode';
 
   final SharedPreferences _prefs;
-  PaletteId _palette = PaletteId.orange;
-  ThemeMode _mode = ThemeMode.system;
-  late ThemeData _light;
-  late ThemeData _dark;
+  PaletteId paletteId = PaletteId.orange; // bảng màu đang chọn
+  ThemeMode mode = ThemeMode.system; // theo máy, sáng hoặc tối
 
-  PaletteId get paletteId => _palette;
-  PaletteSpec get spec => AppPalettes.byId(_palette);
-  ThemeMode get mode => _mode;
-  ThemeData get light => _light;
-  ThemeData get dark => _dark;
+  PaletteSpec get _palette => AppPalettes.byId(paletteId);
+  ThemeData get light => buildAppTheme(_palette, Brightness.light);
+  ThemeData get dark => buildAppTheme(_palette, Brightness.dark);
 
-  void _rebuild() {
-    _light = buildAppTheme(spec, Brightness.light);
-    _dark = buildAppTheme(spec, Brightness.dark);
+  /// Đổi bảng màu.
+  void setPalette(PaletteId id) {
+    paletteId = id;
+    _prefs.setString(_paletteKey, id.name); // lưu lại cho lần mở sau
+    notifyListeners(); // cả app vẽ lại với màu mới
   }
 
-  Future<void> setPalette(PaletteId id) async {
-    if (id == _palette) return;
-    _palette = id;
-    _rebuild();
+  /// Đổi sáng, tối hoặc theo máy.
+  void setMode(ThemeMode value) {
+    mode = value;
+    _prefs.setString(_modeKey, value.name);
     notifyListeners();
-    await _prefs.setString(_kPalette, id.name);
-  }
-
-  Future<void> setMode(ThemeMode mode) async {
-    if (mode == _mode) return;
-    _mode = mode;
-    notifyListeners();
-    await _prefs.setString(_kMode, mode.name);
   }
 }

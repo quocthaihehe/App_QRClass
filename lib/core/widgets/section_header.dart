@@ -4,12 +4,13 @@ import '../motion/pressable.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 
+/// Tiêu đề của một phần, bên phải có thể có chữ bấm được (ví dụ "Xem tuần").
 class SectionHeader extends StatelessWidget {
   const SectionHeader({super.key, required this.title, this.action, this.onAction});
 
   final String title;
-  final String? action;
-  final VoidCallback? onAction;
+  final String? action; // chữ bấm được
+  final VoidCallback? onAction; // việc cần làm khi bấm
 
   @override
   Widget build(BuildContext context) {

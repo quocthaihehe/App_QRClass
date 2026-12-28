@@ -1,58 +1,58 @@
-import 'package:flutter/foundation.dart';
+import '../../../core/utils/base_view_model.dart';
+import '../../../data/remote/demo_api.dart';
+import '../../../data/repositories/face_repository.dart';
 
-import '../../../data/models/app_user.dart';
-import '../../../data/repositories/repositories.dart';
-
+/// Các trạng thái của màn khuôn mặt: đang tải, chưa đăng ký, đang lưu, đã đăng ký.
 enum FacePhase { loading, notRegistered, capturing, registered }
 
-/// Chụp khuôn mặt, tạo embedding trên thiết bị và đăng ký với backend demo.
-class FaceViewModel extends ChangeNotifier {
-  FaceViewModel({required this.user, required FaceRepository face}) : _face = face {
-    _init();
+/// Dữ liệu của màn đăng ký khuôn mặt (sinh viên).
+class FaceViewModel extends BaseViewModel {
+  FaceViewModel(this._face) {
+    load(); // mở màn hình là tải trạng thái ngay
   }
 
-  final AppUser user;
   final FaceRepository _face;
-  bool _disposed = false;
 
   FacePhase phase = FacePhase.loading;
+  bool changeRequested = false; // đã xin đổi khuôn mặt, đang chờ duyệt
   String? error;
 
-  Future<void> _init() async {
-    final ok = await _face.isRegistered(user.id);
-    if (_disposed) return;
-    phase = ok ? FacePhase.registered : FacePhase.notRegistered;
-    notifyListeners();
-  }
-
-  Future<void> start(List<double> embedding) async {
-    if (phase == FacePhase.capturing) return;
-    phase = FacePhase.capturing;
-    notifyListeners();
+  /// Hỏi máy chủ xem đã đăng ký khuôn mặt chưa.
+  Future<void> load() async {
     try {
-      await _face.register(user.id, embedding);
-      if (_disposed) return;
-      phase = await _face.isRegistered(user.id)
-          ? FacePhase.registered : FacePhase.notRegistered;
-      error = null;
-    } catch (e) {
-      if (_disposed) return;
-      phase = FacePhase.notRegistered;
-      error = e.toString();
+      final registered = await _face.isRegistered();
+      changeRequested = await _face.isChangeRequested();
+      phase = registered ? FacePhase.registered : FacePhase.notRegistered;
+    } on AppException catch (e) {
+      error = e.message;
     }
     notifyListeners();
   }
 
-  Future<void> redo() async {
-    await _face.reset(user.id);
-    if (_disposed) return;
-    phase = FacePhase.notRegistered;
+  /// Gửi khuôn mặt vừa chụp lên máy chủ.
+  Future<void> register(List<double> face) async {
+    phase = FacePhase.capturing; // hiện trạng thái đang lưu
+    error = null;
+    notifyListeners();
+    try {
+      await _face.register(face);
+      phase = FacePhase.registered;
+    } on AppException catch (e) {
+      phase = FacePhase.notRegistered; // chưa lưu được, cho chụp lại
+      error = e.message;
+    }
     notifyListeners();
   }
 
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
+  /// Gửi yêu cầu đổi khuôn mặt cho giảng viên.
+  Future<void> requestChange() async {
+    try {
+      await _face.requestChange();
+      changeRequested = true;
+      error = null;
+    } on AppException catch (e) {
+      error = e.message;
+    }
+    notifyListeners();
   }
 }

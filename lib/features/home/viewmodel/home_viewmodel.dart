@@ -1,90 +1,68 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-
+import '../../../core/utils/base_view_model.dart';
 import '../../../core/utils/format.dart';
+import '../../../data/data_notifier.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/class_session.dart';
-import '../../../data/repositories/repositories.dart';
+import '../../../data/remote/demo_api.dart';
+import '../../../data/repositories/schedule_repository.dart';
+import '../../schedule/viewmodel/session_status.dart';
 
-class HomeViewModel extends ChangeNotifier {
-  HomeViewModel({
-    required this.user,
-    required ScheduleRepository schedule,
-    required AttendanceRepository attendance,
-  })  : _schedule = schedule,
-        _attendance = attendance {
-    _merged = Listenable.merge([schedule.changes, attendance.changes]);
-    _merged.addListener(load);
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) => load());
+/// Dữ liệu của Trang chủ.
+class HomeViewModel extends BaseViewModel {
+  HomeViewModel(this.user, this._schedule, this.status, this._notifier) {
+    _notifier.addListener(load); // dữ liệu ở nơi khác đổi thì tải lại
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => load()); // và cứ 30 giây một lần
     load();
   }
 
   final AppUser user;
   final ScheduleRepository _schedule;
-  final AttendanceRepository _attendance;
-  late final Listenable _merged;
-  Timer? _timer;
-  bool _disposed = false;
+  final SessionStatus status; // nhãn có mặt / vắng / sĩ số
+  final DataNotifier _notifier;
+  late final Timer _timer;
 
-  DateTime selectedDay = dateOnly(DateTime.now());
-  List<ClassSession> sessions = const [];
-  ClassSession? ongoing;
-  Map<String, bool> checkedIn = {};
-  Map<String, int> counts = {};
-  int rosterSize = 0;
+  DateTime selectedDay = dateOnly(DateTime.now()); // ngày đang xem
+  List<ClassSession> sessions = []; // các buổi trong ngày đang xem
+  ClassSession? ongoing; // buổi đang diễn ra
   bool loading = true;
-
-  List<DateTime> get weekDays {
-    final monday = mondayOf(DateTime.now());
-    return List.generate(7, (i) => addDays(monday, i));
-  }
+  String? error;
 
   bool get isToday => sameDay(selectedDay, DateTime.now());
 
-  void selectDay(DateTime d) {
-    selectedDay = dateOnly(d);
-    notifyListeners();
+  /// 7 ngày của tuần này, bắt đầu từ thứ hai.
+  List<DateTime> get weekDays {
+    final monday = mondayOf(DateTime.now());
+    return [for (var i = 0; i < 7; i++) addDays(monday, i)];
+  }
+
+  /// Chọn ngày khác trên dải ngày.
+  void selectDay(DateTime day) {
+    selectedDay = day;
     load();
   }
 
   Future<void> load() async {
-    final now = DateTime.now();
-    final list = await _schedule.sessionsOn(selectedDay, user);
-    final on = await _schedule.ongoing(user, now);
-    final checked = <String, bool>{};
-    final cnt = <String, int>{};
-    var roster = rosterSize;
-
-    final ids = <ClassSession>[...list, if (on != null) on];
-    if (user.role == UserRole.student) {
-      final mine = await _attendance.forStudent(user.id);
-      final done = mine.map((e) => e.sessionId).toSet();
-      for (final s in ids) {
-        checked[s.id] = done.contains(s.id);
-      }
-    } else {
-      roster = (await _attendance.roster()).length;
-      for (final s in ids) {
-        cnt[s.id] = (await _attendance.forSession(s.id)).length;
-      }
+    sessions = _schedule.sessionsOn(selectedDay, user);
+    ongoing = _schedule.ongoing(user);
+    notifyListeners(); // lịch có sẵn trong app nên hiện ngay
+    try {
+      final needed = [...sessions]; // chép danh sách các buổi đang hiện
+      if (ongoing != null) needed.add(ongoing!); // thêm buổi trên thẻ "Đang diễn ra"
+      await status.load(needed); // hỏi máy chủ trạng thái của các buổi này
+      error = null;
+    } on AppException catch (e) {
+      error = e.message;
     }
-
-    if (_disposed) return;
-    sessions = list;
-    ongoing = on;
-    checkedIn = checked;
-    counts = cnt;
-    rosterSize = roster;
     loading = false;
     notifyListeners();
   }
 
   @override
   void dispose() {
-    _disposed = true;
-    _timer?.cancel();
-    _merged.removeListener(load);
+    _timer.cancel(); // dừng hẹn giờ
+    _notifier.removeListener(load); // thôi lắng nghe
     super.dispose();
   }
 }

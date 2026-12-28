@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/format.dart';
@@ -10,12 +8,12 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/countdown_ring.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/small_buttons.dart';
 import '../../../core/widgets/status_chip.dart';
 import '../../../core/widgets/toast.dart';
-import '../../../data/models/attendance_record.dart';
-import '../../../data/repositories/repositories.dart';
 import '../viewmodel/attendees_viewmodel.dart';
 
+/// Danh sách điểm danh của một buổi học (giảng viên).
 class AttendeesScreen extends StatelessWidget {
   const AttendeesScreen({super.key, required this.sessionId});
 
@@ -24,10 +22,12 @@ class AttendeesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (ctx) => AttendeesViewModel(
-        sessionId: sessionId,
-        schedule: ctx.read<ScheduleRepository>(),
-        attendance: ctx.read<AttendanceRepository>(),
+      create: (context) => AttendeesViewModel(
+        sessionId,
+        context.read(),
+        context.read(),
+        context.read(),
+        context.read(),
       ),
       child: const _AttendeesView(),
     );
@@ -37,11 +37,51 @@ class AttendeesScreen extends StatelessWidget {
 class _AttendeesView extends StatelessWidget {
   const _AttendeesView();
 
+  /// Chạm vào một sinh viên: mở bảng để đánh dấu hoặc bỏ đánh dấu có mặt.
+  void _edit(BuildContext context, AttendeesViewModel vm, AttendeeRow row) {
+    final c = context.colors;
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(row.student.name, style: AppText.display(20, c.text)),
+            const SizedBox(height: 4),
+            Text(row.student.code, style: AppText.mono(13, c.muted)),
+            const SizedBox(height: 18),
+            AppButton(
+              label: row.present ? 'Bỏ đánh dấu có mặt' : 'Đánh dấu có mặt',
+              kind: row.present ? AppButtonKind.danger : AppButtonKind.primary,
+              onTap: () {
+                Navigator.pop(sheetContext); // đóng bảng
+                runWithToast(context, () async {
+                  await vm.setPresent(row.student, !row.present); // đổi ngược trạng thái
+                  return 'Đã cập nhật ${row.student.name}';
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<AttendeesViewModel>();
     final c = context.colors;
-    final s = vm.session;
+    final session = vm.session;
+    if (session == null) {
+      return const Scaffold(
+        body: SafeArea(
+          child: EmptyState(icon: Icons.event_busy_outlined, title: 'Không tìm thấy buổi học'),
+        ),
+      );
+    }
     final total = vm.rows.length;
 
     return Scaffold(
@@ -49,38 +89,26 @@ class _AttendeesView extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
-            Row(
-              children: [
-                Pressable(
-                  onTap: () => context.pop(),
-                  scale: 0.9,
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
-                    child: Icon(Icons.arrow_back_rounded, color: c.text, size: 22),
-                  ),
-                ),
-              ],
-            ),
+            const BackCircleButton(),
             const SizedBox(height: 18),
             Text('Danh sách điểm danh', style: AppText.display(28, c.text, spacing: -0.02)),
             const SizedBox(height: 4),
             Text(
-              s == null ? '' : '${s.courseName} · ${dm(s.start)} · ${hm(s.start)}',
+              '${session.courseName} · ${dm(session.start)} · ${hm(session.start)}',
               style: AppText.body(15, c.muted),
             ),
             const SizedBox(height: 18),
+
+            // Vòng tròn và số người có mặt
             AppCard(
               padding: const EdgeInsets.all(18),
               child: Row(
                 children: [
                   CountdownRing(
-                    progress: total == 0 ? 0 : vm.presentCount / total,
+                    progress: total == 0 ? 0 : vm.presentCount / total, // tránh chia cho 0
                     color: c.accent,
                     track: c.line,
                     size: 56,
-                    stroke: 6,
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -99,139 +127,102 @@ class _AttendeesView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
+
+            // Danh sách sinh viên
             if (vm.loading)
-              const SizedBox(height: 120)
-            else if (vm.rows.isEmpty)
-              const EmptyState(icon: Icons.groups_2_outlined, title: 'Chưa có danh sách lớp')
+              const LoadingView()
+            else if (vm.error != null)
+              EmptyState(
+                icon: Icons.cloud_off_rounded,
+                title: 'Không tải được danh sách',
+                message: vm.error,
+              )
             else
               for (final row in vm.rows) ...[
-                AppCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  onTap: () => _edit(context, vm, row),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: c.soft, shape: BoxShape.circle),
-                        child: Text(
-                          row.student.initials,
-                          style: AppText.display(13, c.accent),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              row.student.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppText.body(15, c.text, weight: FontWeight.w600),
-                            ),
-                            Text(row.student.code, style: AppText.mono(12, c.muted)),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          StatusChip(
-                            label: !row.present
-                                ? 'Vắng'
-                                : (row.record!.status == AttendanceStatus.late ? 'Trễ' : 'Có mặt'),
-                            tone: !row.present
-                                ? ChipTone.danger
-                                : (row.record!.status == AttendanceStatus.late
-                                    ? ChipTone.warning
-                                    : ChipTone.success),
-                          ),
-                          if (row.record != null) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              hms(row.record!.checkedAt),
-                              style: AppText.mono(11, c.muted),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+                _AttendeeTile(row: row, onTap: () => _edit(context, vm, row)),
                 const SizedBox(height: 8),
               ],
             const SizedBox(height: 10),
+
+            // Nút chạy thử: cho một bạn bất kỳ có mặt
             AppButton(
               label: 'Giả lập thêm 1 sinh viên quét',
               icon: Icons.person_add_alt_1_rounded,
               kind: AppButtonKind.secondary,
-              onTap: () async {
-                String message;
-                try {
-                  final who = await vm.simulateOne();
-                  message = who == null ? 'Cả lớp đã có mặt' : '${who.name} vừa điểm danh';
-                } catch (e) {
-                  message = e.toString();
-                }
-                if (context.mounted) showToast(context, message);
-              },
+              onTap: () => runWithToast(context, () async {
+                final student = await vm.simulateOne();
+                return student == null ? 'Cả lớp đã có mặt' : '${student.name} vừa điểm danh';
+              }),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  Future<void> _setPresent(
-    BuildContext context,
-    AttendeesViewModel vm,
-    AttendeeRow row,
-    bool present,
-  ) async {
-    try {
-      await vm.setPresent(row.student, present);
-    } on AttendanceException catch (e) {
-      if (context.mounted) showToast(context, e.message);
+/// Một dòng sinh viên: ảnh đại diện, tên, mã số và trạng thái.
+class _AttendeeTile extends StatelessWidget {
+  const _AttendeeTile({required this.row, required this.onTap});
+
+  final AttendeeRow row;
+  final VoidCallback onTap;
+
+  /// Nhãn: có mặt, trễ, có phép hoặc vắng.
+  StatusChip _chip() {
+    final record = row.record;
+    if (record != null && record.isLate) {
+      return const StatusChip(label: 'Trễ', tone: ChipTone.warning);
     }
+    if (record != null) return const StatusChip(label: 'Có mặt', tone: ChipTone.success);
+    if (row.onLeave) return const StatusChip(label: 'Có phép', tone: ChipTone.accent);
+    return const StatusChip(label: 'Vắng', tone: ChipTone.danger);
   }
 
-  Future<void> _edit(BuildContext context, AttendeesViewModel vm, AttendeeRow row) {
+  @override
+  Widget build(BuildContext context) {
     final c = context.colors;
-    return showModalBottomSheet<void>(
-      context: context,
-      useRootNavigator: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(row.student.name, style: AppText.display(20, c.text)),
-            const SizedBox(height: 4),
-            Text(row.student.code, style: AppText.mono(13, c.muted)),
-            const SizedBox(height: 18),
-            if (row.present)
-              AppButton(
-                label: 'Bỏ đánh dấu có mặt',
-                kind: AppButtonKind.danger,
-                onTap: () {
-                  _setPresent(context, vm, row, false);
-                  Navigator.of(ctx).pop();
-                },
-              )
-            else
-              AppButton(
-                label: 'Đánh dấu có mặt',
-                onTap: () {
-                  _setPresent(context, vm, row, true);
-                  Navigator.of(ctx).pop();
-                },
-              ),
-          ],
-        ),
+    final student = row.student;
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      onTap: onTap,
+      child: Row(
+        children: [
+          // Ảnh đại diện bằng chữ
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: c.soft,
+            child: Text(student.initials, style: AppText.display(13, c.accent)),
+          ),
+          const SizedBox(width: 12),
+          // Tên và mã số
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  student.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.body(15, c.text, weight: FontWeight.w600),
+                ),
+                Text(student.code, style: AppText.mono(12, c.muted)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          // Trạng thái và giờ điểm danh
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _chip(),
+              if (row.record != null) ...[
+                const SizedBox(height: 4),
+                Text(hms(row.record!.checkedAt), style: AppText.mono(11, c.muted)),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }

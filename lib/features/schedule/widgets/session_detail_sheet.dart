@@ -9,23 +9,22 @@ import '../../../data/models/app_user.dart';
 import '../../../data/models/class_session.dart';
 import '../../leave/widgets/leave_form_sheet.dart';
 
-Future<void> showSessionDetail(BuildContext context, ClassSession s, AppUser user) async {
-  final action = await showModalBottomSheet<_Action>(
+/// Mở bảng chi tiết của một buổi học.
+Future<void> showSessionDetail(BuildContext context, ClassSession session, AppUser user) async {
+  // Bảng trả về true khi người dùng bấm nút ở cuối bảng
+  final pressed = await showModalBottomSheet<bool>(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
-    builder: (_) => _SessionDetail(session: s, user: user),
+    builder: (_) => _SessionDetail(session: session, user: user),
   );
-  if (!context.mounted || action == null) return;
-  switch (action) {
-    case _Action.leave:
-      await showLeaveFormSheet(context, initial: s);
-    case _Action.attendees:
-      context.push('/session/${s.id}/attendees');
+  if (pressed != true || !context.mounted) return;
+  if (user.isStudent) {
+    showLeaveFormSheet(context, initial: session); // sinh viên: viết đơn nghỉ
+  } else {
+    context.push('/session/${session.id}/attendees'); // giảng viên: xem danh sách
   }
 }
-
-enum _Action { leave, attendees }
 
 class _SessionDetail extends StatelessWidget {
   const _SessionDetail({required this.session, required this.user});
@@ -36,41 +35,47 @@ class _SessionDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final now = DateTime.now();
-    final isStudent = user.role == UserRole.student;
+    final isUpcoming = session.isUpcoming(DateTime.now());
+    final day = '${weekdayLong[session.start.weekday - 1]}, ${dmy(session.start)}';
+    final time = '${hm(session.start)} - ${hm(session.end)}';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: MainAxisSize.min, // bảng chỉ cao vừa đủ
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(session.courseName, style: AppText.display(24, c.text, spacing: -0.01, height: 1.15)),
+          // Tên môn và mã môn
+          Text(session.courseName, style: AppText.display(24, c.text, height: 1.15)),
           const SizedBox(height: 4),
           Text(session.courseCode, style: AppText.mono(13, c.muted)),
           const SizedBox(height: 18),
-          _row(c, Icons.schedule_rounded,
-              '${weekdayLong[session.start.weekday - 1]}, ${dmy(session.start)} · ${hm(session.start)} - ${hm(session.end)}'),
+
+          // Thời gian, phòng, giảng viên
+          _row(c, Icons.schedule_rounded, '$day · $time'),
           _row(c, Icons.meeting_room_outlined, 'Phòng ${session.room}'),
           _row(c, Icons.person_outline_rounded, 'GV ${session.lecturerName}'),
           const SizedBox(height: 14),
-          if (isStudent && !session.hasEnded(now))
+
+          // Sinh viên chỉ xin nghỉ được khi buổi học chưa bắt đầu
+          if (user.isStudent && isUpcoming)
             AppButton(
               label: 'Xin nghỉ buổi này',
               icon: Icons.edit_note_rounded,
-              kind: AppButtonKind.secondary,
-              onTap: () => Navigator.of(context).pop(_Action.leave),
+              onTap: () => Navigator.pop(context, true),
             ),
-          if (!isStudent && !session.isUpcoming(now))
+          // Giảng viên xem danh sách khi buổi học đã bắt đầu
+          if (!user.isStudent && !isUpcoming)
             AppButton(
               label: 'Xem danh sách điểm danh',
               icon: Icons.groups_2_outlined,
-              onTap: () => Navigator.of(context).pop(_Action.attendees),
+              onTap: () => Navigator.pop(context, true),
             ),
         ],
       ),
     );
   }
 
+  /// Một dòng thông tin có biểu tượng phía trước.
   Widget _row(AppColors c, IconData icon, String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),

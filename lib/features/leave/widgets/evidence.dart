@@ -2,247 +2,147 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/widgets/small_buttons.dart';
+import '../../../data/remote/demo_api.dart';
 
-const int kMaxEvidence = 3;
+/// Mỗi đơn có tối đa 3 ảnh minh chứng.
+const int maxEvidence = 3;
 
-/// Chọn ảnh từ thư viện hoặc chụp mới, rồi chép vào thư mục riêng của app
-/// để ảnh không biến mất khi bộ nhớ đệm bị dọn. Trả về null nếu người dùng huỷ.
+/// Lấy ảnh từ [path]: địa chỉ http thì tải từ máy chủ, còn lại là ảnh trên điện thoại.
+ImageProvider _image(String path) {
+  if (path.startsWith('http')) {
+    return NetworkImage(path, headers: DemoApi.instance.authHeaders);
+  }
+  return FileImage(File(path));
+}
+
+/// Hỏi lấy ảnh từ đâu, rồi mở thư viện hoặc camera.
+/// Trả về đường dẫn ảnh, hoặc null nếu người dùng hủy.
 Future<String?> pickEvidence(BuildContext context) async {
   final source = await showModalBottomSheet<ImageSource>(
     context: context,
     useRootNavigator: true,
-    builder: (ctx) {
-      final c = ctx.colors;
-      Widget row(IconData icon, String title, ImageSource s) => Pressable(
-            onTap: () => Navigator.of(ctx).pop(s),
-            scale: 0.98,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              decoration: BoxDecoration(
-                color: c.bg,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: c.soft,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(icon, color: c.accent, size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: AppText.body(15, c.text, weight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Thêm ảnh minh chứng', style: AppText.display(20, c.text)),
-            const SizedBox(height: 14),
-            row(Icons.photo_library_outlined, 'Chọn từ thư viện', ImageSource.gallery),
-            const SizedBox(height: 10),
-            row(Icons.photo_camera_outlined, 'Chụp ảnh mới', ImageSource.camera),
-          ],
-        ),
-      );
-    },
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Chọn từ thư viện'),
+            onTap: () => Navigator.pop(context, ImageSource.gallery),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('Chụp ảnh mới'),
+            onTap: () => Navigator.pop(context, ImageSource.camera),
+          ),
+        ],
+      ),
+    ),
   );
   if (source == null) return null;
   try {
-    final picked = await ImagePicker().pickImage(
-      source: source,
-      maxWidth: 1600,
-      imageQuality: 85,
-    );
-    if (picked == null) return null;
-    final dir = await getApplicationDocumentsDirectory();
-    final folder = Directory('${dir.path}${Platform.pathSeparator}evidence');
-    if (!await folder.exists()) await folder.create(recursive: true);
-    final name = 'ev_${DateTime.now().microsecondsSinceEpoch}.jpg';
-    final saved = await File(picked.path).copy('${folder.path}${Platform.pathSeparator}$name');
-    return saved.path;
+    // Thu nhỏ ảnh để gửi nhanh và không vượt quá 3 MB
+    final photo = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 85);
+    return photo?.path;
   } catch (_) {
-    return null;
+    return null; // ví dụ người dùng không cho phép dùng camera
   }
 }
 
-/// Xem ảnh toàn màn hình, có thể phóng to bằng hai ngón.
-void showEvidenceViewer(BuildContext context, List<String> paths, int index) {
+/// Mở ảnh toàn màn hình, phóng to được bằng hai ngón tay.
+void _showFullImage(BuildContext context, String path) {
   showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.88),
-    builder: (ctx) => _EvidenceViewer(paths: paths, initial: index),
-  );
-}
-
-class _EvidenceViewer extends StatefulWidget {
-  const _EvidenceViewer({required this.paths, required this.initial});
-
-  final List<String> paths;
-  final int initial;
-
-  @override
-  State<_EvidenceViewer> createState() => _EvidenceViewerState();
-}
-
-class _EvidenceViewerState extends State<_EvidenceViewer> {
-  late final PageController _page = PageController(initialPage: widget.initial);
-  late int _index = widget.initial;
-
-  @override
-  void dispose() {
-    _page.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog.fullscreen(
-      backgroundColor: Colors.transparent,
+    builder: (context) => Dialog.fullscreen(
+      backgroundColor: Colors.black,
       child: Stack(
         children: [
-          PageView.builder(
-            controller: _page,
-            itemCount: widget.paths.length,
-            onPageChanged: (i) => setState(() => _index = i),
-            itemBuilder: (context, i) => GestureDetector(
-              onTap: () => Navigator.of(context).pop(),
-              child: InteractiveViewer(
-                maxScale: 4,
-                child: Center(
-                  child: Image.file(
-                    File(widget.paths[i]),
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.broken_image_outlined,
-                      color: Colors.white54,
-                      size: 48,
-                    ),
-                  ),
-                ),
+          Positioned.fill(
+            child: InteractiveViewer(
+              maxScale: 4, // phóng to tối đa 4 lần
+              child: Image(
+                image: _image(path),
+                errorBuilder: (_, _, _) =>
+                    const Icon(Icons.broken_image_outlined, color: Colors.white),
               ),
             ),
           ),
+          // Nút đóng
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Pressable(
-                    onTap: () => Navigator.of(context).pop(),
-                    scale: 0.9,
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: const BoxDecoration(
-                        color: Color(0x33FFFFFF),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.close_rounded, color: Colors.white, size: 22),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (widget.paths.length > 1)
-                    Text(
-                      '${_index + 1}/${widget.paths.length}',
-                      style: AppText.mono(14, Colors.white),
-                    ),
-                ],
+              child: RoundButton(
+                icon: Icons.close_rounded,
+                background: Colors.white24,
+                color: Colors.white,
+                onTap: () => Navigator.pop(context),
               ),
             ),
           ),
         ],
       ),
-    );
-  }
+    ),
+  );
 }
 
-/// Ô ảnh nhỏ dùng chung: [onTap] mở ảnh, [onRemove] (nếu có) hiện nút xoá ở góc.
+/// Ảnh nhỏ, chạm vào để xem lớn. Có [onRemove] thì hiện nút xóa ở góc.
 class EvidenceThumb extends StatelessWidget {
-  const EvidenceThumb({
-    super.key,
-    required this.path,
-    required this.onTap,
-    this.onRemove,
-    this.size = 72,
-  });
+  const EvidenceThumb({super.key, required this.path, this.onRemove, this.size = 72});
 
   final String path;
-  final VoidCallback onTap;
   final VoidCallback? onRemove;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: Pressable(
-              onTap: onTap,
-              scale: 0.95,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: Image.file(
-                  File(path),
-                  fit: BoxFit.cover,
-                  cacheWidth: 220,
-                  errorBuilder: (_, __, ___) => Container(
-                    color: c.bg,
-                    child: Icon(Icons.broken_image_outlined, color: c.muted),
-                  ),
-                ),
+    return Stack(
+      clipBehavior: Clip.none, // cho nút xóa nằm lấn ra ngoài góc ảnh
+      children: [
+        Pressable(
+          onTap: () => _showFullImage(context, path),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Image(
+              image: ResizeImage(_image(path), width: 220), // đọc ảnh cỡ nhỏ cho nhẹ máy
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              // Ảnh lỗi thì hiện biểu tượng ảnh vỡ
+              errorBuilder: (_, _, _) => Container(
+                width: size,
+                height: size,
+                color: c.bg,
+                child: Icon(Icons.broken_image_outlined, color: c.muted),
               ),
             ),
           ),
-          if (onRemove != null)
-            Positioned(
-              top: -6,
-              right: -6,
-              child: Pressable(
-                onTap: onRemove,
-                scale: 0.85,
-                child: Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: c.text,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: c.card, width: 2),
-                  ),
-                  child: Icon(Icons.close_rounded, size: 14, color: c.card),
-                ),
+        ),
+        // Nút xóa
+        if (onRemove != null)
+          Positioned(
+            top: -6,
+            right: -6,
+            child: Pressable(
+              onTap: onRemove,
+              child: CircleAvatar(
+                radius: 12,
+                backgroundColor: c.text,
+                child: Icon(Icons.close_rounded, size: 14, color: c.card),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
 
-/// Hàng ô "+" và các ảnh đã chọn, nằm trong form tạo đơn.
+/// Phần chọn ảnh trong form: nút "Thêm ảnh" và các ảnh đã chọn.
 class EvidencePicker extends StatelessWidget {
   const EvidencePicker({
     super.key,
@@ -251,69 +151,55 @@ class EvidencePicker extends StatelessWidget {
     required this.onRemove,
   });
 
-  final List<String> paths;
+  final List<String> paths; // các ảnh đã chọn
   final VoidCallback onAdd;
-  final ValueChanged<int> onRemove;
+  final ValueChanged<String> onRemove;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final canAdd = paths.length < kMaxEvidence;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Tiêu đề và số ảnh đã chọn
         Row(
           children: [
             Text('Ảnh minh chứng', style: AppText.body(14, c.text, weight: FontWeight.w600)),
             const SizedBox(width: 8),
-            Text('không bắt buộc', style: AppText.body(12, c.muted)),
-            const Spacer(),
-            Text('${paths.length}/$kMaxEvidence', style: AppText.mono(12, c.muted)),
+            Expanded(child: Text('không bắt buộc', style: AppText.body(12, c.muted))),
+            Text('${paths.length}/$maxEvidence', style: AppText.mono(12, c.muted)),
           ],
         ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 78,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            children: [
-              if (canAdd)
-                Pressable(
-                  onTap: onAdd,
-                  scale: 0.94,
-                  child: Container(
-                    width: 72,
-                    height: 72,
-                    margin: const EdgeInsets.only(top: 3, right: 12),
-                    decoration: BoxDecoration(
-                      color: c.soft,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.add_photo_alternate_outlined, color: c.accent, size: 24),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Thêm ảnh',
-                          style: AppText.body(11, c.accent, weight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
+        const SizedBox(height: 14),
+        // Hàng ảnh, tự xuống dòng khi hết chỗ
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            // Đủ 3 ảnh thì ẩn nút thêm
+            if (paths.length < maxEvidence)
+              Pressable(
+                onTap: onAdd,
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: c.soft,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.add_photo_alternate_outlined, color: c.accent, size: 24),
+                      const SizedBox(height: 3),
+                      Text('Thêm ảnh',
+                          style: AppText.body(11, c.accent, weight: FontWeight.w600)),
+                    ],
                   ),
                 ),
-              for (var i = 0; i < paths.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(top: 3, right: 12),
-                  child: EvidenceThumb(
-                    path: paths[i],
-                    onTap: () => showEvidenceViewer(context, paths, i),
-                    onRemove: () => onRemove(i),
-                  ),
-                ),
-            ],
-          ),
+              ),
+            for (final path in paths) EvidenceThumb(path: path, onRemove: () => onRemove(path)),
+          ],
         ),
       ],
     );

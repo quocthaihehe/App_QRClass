@@ -15,19 +15,19 @@ class OngoingCard extends StatelessWidget {
     super.key,
     required this.session,
     required this.buttonLabel,
-    required this.subLabel,
-    required this.onPrimary,
+    this.note,
+    required this.onTap,
   });
 
   final ClassSession session;
-  final String buttonLabel;
-  final String? subLabel;
-  final VoidCallback onPrimary;
+  final String buttonLabel; // chữ trên nút lớn
+  final String? note; // dòng nhỏ ở góc phải
+  final VoidCallback onTap; // bấm nút lớn
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final clock = context.read<Clock>();
+    final clock = context.read<Clock>(); // đồng hồ chạy mỗi giây
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
@@ -37,6 +37,7 @@ class OngoingCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Nhãn "Đang diễn ra" và ghi chú bên phải
           Row(
             children: [
               Container(
@@ -61,12 +62,18 @@ class OngoingCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Spacer(),
-              if (subLabel != null)
-                Text(subLabel!, style: AppText.body(13, c.onAccent.withValues(alpha: 0.75))),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  note ?? '',
+                  textAlign: TextAlign.right,
+                  style: AppText.body(13, c.onAccent.withValues(alpha: 0.75)),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 16),
+          // Tên môn, phòng và giờ học
           Text(
             session.courseName,
             maxLines: 2,
@@ -79,6 +86,7 @@ class OngoingCard extends StatelessWidget {
             style: AppText.body(14, c.onAccent.withValues(alpha: 0.75)),
           ),
           const SizedBox(height: 18),
+          // Đếm ngược: chỉ phần này vẽ lại mỗi giây
           ValueListenableBuilder<DateTime>(
             valueListenable: clock.now,
             builder: (context, now, _) {
@@ -110,8 +118,9 @@ class OngoingCard extends StatelessWidget {
             },
           ),
           const SizedBox(height: 18),
+          // Nút lớn: quét mã hoặc mở mã QR
           Pressable(
-            onTap: onPrimary,
+            onTap: onTap,
             child: Container(
               height: 54,
               alignment: Alignment.center,

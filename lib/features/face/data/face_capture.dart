@@ -1,286 +1,211 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:face_detection_tflite/face_detection_tflite.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-class FaceCapture {
-  FaceCapture._();
-  static final instance = FaceCapture._();
+import '../../../data/remote/demo_api.dart';
 
-  FaceDetector? _detector;
-  List<double>? lastVector;
+/// Mô hình nhận diện khuôn mặt. Tải nặng nên chỉ tạo một lần rồi dùng lại.
+FaceDetector? _detector;
 
-  List<double>? takeVector() {
-    final value = lastVector;
-    lastVector = null;
-    return value;
-  }
-
-  Future<FaceDetector> _model() async {
-    if (_detector != null) return _detector!;
+/// Lấy mô hình; lần đầu sẽ tải về nên cần có mạng.
+Future<FaceDetector> _loadDetector() async {
+  if (_detector == null) {
     final models = FaceModels.download();
-    await models.download(FaceDetector.modelFilesFor(withEmbedding: true));
-    return _detector = await FaceDetector.create(models: models);
+    await models.download(FaceDetector.modelFilesFor(withEmbedding: true)); // tải về máy
+    _detector = await FaceDetector.create(models: models);
   }
-
-  Future<List<double>?> capture(BuildContext context) async {
-    lastVector = null;
-    final vector = await showDialog<List<double>>(
-      context: context,
-      builder: (_) => const Dialog.fullscreen(child: _FaceCameraView()),
-    );
-    lastVector = vector;
-    return vector;
-  }
+  return _detector!;
 }
 
-class _FaceCameraView extends StatefulWidget {
-  const _FaceCameraView();
+/// Mở camera trước để chụp khuôn mặt.
+///
+/// Trả về 256 số đặc trưng của khuôn mặt, hoặc null nếu người dùng đóng camera.
+/// Hai ảnh của cùng một người cho hai dãy số gần giống nhau, nhờ vậy máy chủ so được.
+Future<List<double>?> captureFace(BuildContext context) {
+  return showDialog<List<double>>(
+    context: context,
+    builder: (_) => const Dialog.fullscreen(child: _FaceCamera()),
+  );
+}
+
+/// Màn hình camera chụp khuôn mặt.
+class _FaceCamera extends StatefulWidget {
+  const _FaceCamera();
 
   @override
-  State<_FaceCameraView> createState() => _FaceCameraViewState();
+  State<_FaceCamera> createState() => _FaceCameraState();
 }
 
-class _FaceCameraViewState extends State<_FaceCameraView>
-    with WidgetsBindingObserver {
-  CameraController? _controller;
-  bool _busy = false;
+// WidgetsBindingObserver giúp biết khi nào app bị ẩn hoặc mở lại
+class _FaceCameraState extends State<_FaceCamera> with WidgetsBindingObserver {
+  CameraController? _camera; // null là camera chưa sẵn sàng
+  bool _opening = false; // đang mở camera
+  bool _busy = false; // đang xử lý ảnh vừa chụp
   String? _error;
-  int _cameraGeneration = 0;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addObserver(this); // bắt đầu theo dõi trạng thái app
     _openCamera();
-  }
-
-  Future<void> _openCamera() async {
-    final generation = ++_cameraGeneration;
-    final oldController = _controller;
-    _controller = null;
-    await oldController?.dispose();
-    if (!mounted || generation != _cameraGeneration) return;
-    setState(() => _error = null);
-    CameraController? controller;
-    try {
-      final cameras = await availableCameras();
-      if (cameras.isEmpty) throw StateError('Thiết bị không có camera.');
-      final front = cameras.firstWhere(
-        (camera) => camera.lensDirection == CameraLensDirection.front,
-        orElse: () => cameras.first,
-      );
-      controller = CameraController(
-        front,
-        ResolutionPreset.medium,
-        enableAudio: false,
-      );
-      await controller.initialize();
-      if (!mounted || generation != _cameraGeneration) {
-        await controller.dispose();
-        return;
-      }
-      setState(() => _controller = controller);
-    } catch (e) {
-      await controller?.dispose();
-      if (mounted && generation == _cameraGeneration) {
-        setState(() => _error = 'Không mở được camera: $e');
-      }
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive) {
-      ++_cameraGeneration;
-      final controller = _controller;
-      _controller = null;
-      controller?.dispose();
-      if (mounted) setState(() {});
-    } else if (state == AppLifecycleState.resumed && _controller == null) {
-      _openCamera();
-    }
-  }
-
-  Future<void> _capture() async {
-    final controller = _controller;
-    if (_busy || controller == null || !controller.value.isInitialized) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    XFile? photo;
-    try {
-      photo = await controller.takePicture();
-      final bytes = await photo.readAsBytes();
-      final detector = await FaceCapture.instance._model();
-      final faces = await detector.detectFacesFromBytes(
-        bytes,
-        mode: FaceDetectionMode.fast,
-      );
-      if (faces.length != 1) {
-        throw StateError('Cần đúng một khuôn mặt rõ nét trong khung hình.');
-      }
-      final embedding = await detector.getFaceEmbedding(faces.single, bytes);
-      if (!mounted) return;
-      Navigator.of(context).pop(embedding.map((v) => v.toDouble()).toList());
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (photo != null) {
-        try {
-          await File(photo.path).delete();
-        } catch (_) {}
-      }
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    ++_cameraGeneration;
-    _controller?.dispose();
+    _camera?.dispose(); // tắt camera
     super.dispose();
+  }
+
+  /// App bị ẩn thì tắt camera cho app khác dùng, mở lại app thì bật camera lên.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) _closeCamera();
+    if (state == AppLifecycleState.resumed) _openCamera();
+  }
+
+  void _closeCamera() {
+    final old = _camera;
+    if (old == null) return;
+    setState(() => _camera = null); // bỏ khung hình trước rồi mới tắt camera
+    old.dispose();
+  }
+
+  Future<void> _openCamera() async {
+    if (_opening) return; // tránh mở hai lần cùng lúc
+    _opening = true;
+    _closeCamera();
+    CameraController? camera;
+    String? error;
+    try {
+      final cameras = await availableCameras(); // các camera của điện thoại
+      // Ưu tiên camera trước, không có thì lấy camera đầu tiên
+      final front = cameras.firstWhere(
+        (item) => item.lensDirection == CameraLensDirection.front,
+        orElse: () => cameras.first,
+      );
+      camera = CameraController(front, ResolutionPreset.medium, enableAudio: false);
+      await camera.initialize(); // lần đầu Android sẽ hỏi quyền dùng camera
+    } catch (e) {
+      camera?.dispose();
+      camera = null;
+      error = 'Không mở được camera. Hãy kiểm tra quyền dùng camera của app.';
+    }
+    _opening = false;
+    if (!mounted) {
+      camera?.dispose(); // người dùng đã đóng màn hình trong lúc chờ
+      return;
+    }
+    setState(() {
+      _camera = camera;
+      _error = error;
+    });
+  }
+
+  /// Chụp ảnh rồi đổi khuôn mặt trong ảnh thành 256 số.
+  Future<void> _capture() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      final photo = await _camera!.takePicture(); // chụp
+      final bytes = await photo.readAsBytes(); // đọc ảnh vào bộ nhớ
+      await File(photo.path).delete(); // xóa file ảnh, không giữ lại trên máy
+      final face = await _readFace(bytes);
+      if (mounted) Navigator.pop(context, face); // đóng camera và trả kết quả
+    } on AppException catch (e) {
+      error = e.message;
+    } catch (e) {
+      error = 'Chưa xử lý được ảnh, hãy thử lại. Lần đầu dùng cần có mạng để tải mô hình.';
+      debugPrint('Lỗi nhận diện khuôn mặt: $e'); // ghi chi tiết ra log để tìm lỗi
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = error;
+    });
+  }
+
+  /// Tìm khuôn mặt trong ảnh và tính dãy số đặc trưng.
+  Future<List<double>> _readFace(Uint8List bytes) async {
+    final detector = await _loadDetector();
+    final faces = await detector.detectFacesFromBytes(bytes, mode: FaceDetectionMode.fast);
+    if (faces.length != 1) {
+      throw const AppException('Cần đúng một khuôn mặt rõ nét trong khung hình.');
+    }
+    final embedding = await detector.getFaceEmbedding(faces.first, bytes);
+    return [for (final value in embedding) value.toDouble()];
   }
 
   @override
   Widget build(BuildContext context) {
-    final controller = _controller;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: Colors.black,
-      ),
-      child: Scaffold(
+    final camera = _camera;
+    final canCapture = camera != null && !_busy;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
         backgroundColor: Colors.black,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (controller != null)
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final previewSize = controller.value.previewSize;
-                  if (previewSize == null) return CameraPreview(controller);
-                  final portrait =
-                      MediaQuery.orientationOf(context) == Orientation.portrait;
-                  return ClipRect(
-                    child: FittedBox(
-                      fit: BoxFit.cover,
-                      child: SizedBox(
-                        width: portrait ? previewSize.height : previewSize.width,
-                        height: portrait ? previewSize.width : previewSize.height,
-                        child: CameraPreview(controller),
-                      ),
-                    ),
-                  );
-                },
-              )
-            else
-              Center(
-                child: _error == null
-                    ? const CircularProgressIndicator()
-                    : TextButton(
-                        onPressed: _openCamera,
-                        child: const Text('Thử mở camera lại'),
-                      ),
-              ),
-            if (controller != null)
-              IgnorePointer(
-                child: Center(
-                  child: FractionallySizedBox(
-                    widthFactor: 0.76,
-                    heightFactor: 0.48,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.white, width: 2),
-                        borderRadius: const BorderRadius.all(
-                          Radius.elliptical(180, 260),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            const IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0x99000000),
-                      Color(0x00000000),
-                      Color(0x00000000),
-                      Color(0xB3000000),
-                    ],
-                    stops: [0, 0.25, 0.65, 1],
-                  ),
-                ),
-              ),
+        foregroundColor: Colors.white,
+        title: const Text('Chụp khuôn mặt'),
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.pop(context), // đóng mà không chụp
+        ),
+      ),
+      body: Column(
+        children: [
+          // Hình từ camera, có khung bầu dục để canh khuôn mặt
+          Expanded(
+            child: Center(
+              child: camera == null ? _waiting() : CameraPreview(camera, child: _oval()),
             ),
-            SafeArea(
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 20, 0),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.close),
-                          color: Colors.white,
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Chụp khuôn mặt',
-                          style: TextStyle(color: Colors.white, fontSize: 20),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Spacer(),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
-                    child: Column(
-                      children: [
-                        Text(
-                          _error ??
-                              'Đặt một khuôn mặt trong khung, nhìn thẳng vào camera.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: _error == null
-                                ? Colors.white
-                                : Colors.orangeAccent,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        IconButton.filled(
-                          onPressed:
-                              controller == null || _busy ? null : _capture,
-                          icon: _busy
-                              ? const SizedBox(
-                                  width: 26,
-                                  height: 26,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.black,
-                                  ),
-                                )
-                              : const Icon(Icons.camera_alt_rounded, size: 32),
-                          iconSize: 44,
-                          padding: const EdgeInsets.all(16),
-                          tooltip: 'Chụp khuôn mặt',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+          ),
+          // Lời hướng dẫn hoặc thông báo lỗi
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              _error ?? 'Đặt một khuôn mặt trong khung, nhìn thẳng vào camera.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: _error == null ? Colors.white : Colors.orangeAccent),
             ),
-          ],
+          ),
+          // Nút chụp, khi đang xử lý thì hiện vòng xoay
+          Padding(
+            padding: const EdgeInsets.only(bottom: 36),
+            child: IconButton.filled(
+              onPressed: canCapture ? _capture : null,
+              tooltip: 'Chụp khuôn mặt',
+              padding: const EdgeInsets.all(18),
+              icon: _busy
+                  ? const SizedBox(width: 36, height: 36, child: CircularProgressIndicator())
+                  : const Icon(Icons.camera_alt_rounded, size: 36),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Hiện khi camera chưa sẵn sàng: vòng xoay, hoặc nút thử lại nếu bị lỗi.
+  Widget _waiting() {
+    if (_error == null) return const CircularProgressIndicator();
+    return TextButton(onPressed: _openCamera, child: const Text('Thử mở camera lại'));
+  }
+
+  /// Khung bầu dục màu trắng.
+  Widget _oval() {
+    return FractionallySizedBox(
+      widthFactor: 0.7, // rộng 70% khung hình
+      heightFactor: 0.65, // cao 65% khung hình
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.white, width: 2),
+          borderRadius: const BorderRadius.all(Radius.elliptical(180, 260)),
         ),
       ),
     );

@@ -51,3 +51,9 @@ app.*.map.json
 # Local demo backend database and encryption key
 /backend/data/
 /backend/target/
+
+# Signing keys and local settings
+*.jks
+*.keystore
+key.properties
+local.properties

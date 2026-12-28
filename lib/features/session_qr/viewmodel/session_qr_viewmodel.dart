@@ -1,120 +1,122 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-
-import '../../../core/utils/format.dart';
+import '../../../core/utils/base_view_model.dart';
+import '../../../core/utils/qr_timer.dart';
+import '../../../data/data_notifier.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/class_session.dart';
-import '../../../data/models/qr_token.dart';
-import '../../../data/repositories/repositories.dart';
 import '../../../data/remote/demo_api.dart';
+import '../../../data/repositories/attendance_repository.dart';
+import '../../../data/repositories/schedule_repository.dart';
 
-/// Màn QR của giảng viên: mở/đóng điểm danh và sinh mã đổi mỗi 60 giây.
-class SessionQrViewModel extends ChangeNotifier {
-  SessionQrViewModel({
-    required this.user,
-    required ScheduleRepository schedule,
-    required AttendanceRepository attendance,
-  })  : _schedule = schedule,
-        _attendance = attendance {
-    _attendance.changes.addListener(_refreshCounts);
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-    load();
+/// Dữ liệu của màn mã QR (giảng viên): mở/đóng điểm danh và đổi mã mỗi 60 giây.
+class SessionQrViewModel extends BaseViewModel {
+  SessionQrViewModel(this.user, this._schedule, this._attendance, this._notifier) {
+    _chooseSession();
+    _notifier.addListener(refresh);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick()); // chạy mỗi giây
+    refresh();
   }
 
   final AppUser user;
   final ScheduleRepository _schedule;
   final AttendanceRepository _attendance;
-  Timer? _timer;
-  bool _disposed = false;
+  final DataNotifier _notifier;
+  late final Timer _timer;
 
-  List<ClassSession> sessions = const [];
-  ClassSession? selected;
-  bool isOpen = false;
-  int attended = 0;
-  int rosterSize = 0;
+  List<ClassSession> sessions = []; // các buổi dạy hôm nay
+  ClassSession? selected; // buổi đang chọn
+  bool isOpen = false; // đang mở điểm danh hay không
+  int attended = 0; // số người đã có mặt
   bool loading = true;
-  String token = '';
-  int secondsLeft = 60;
+  String? error;
+  String token = ''; // nội dung mã QR, rỗng là chưa có mã
+  int secondsLeft = qrSeconds; // số giây còn lại của mã
 
-  Future<void> load() async {
+  int get rosterSize => _attendance.roster.length; // sĩ số
+
+  /// Chọn sẵn một buổi: ưu tiên buổi đang diễn ra, rồi buổi sắp tới, cuối cùng là buổi cuối ngày.
+  void _chooseSession() {
     final now = DateTime.now();
-    final list = await _schedule.sessionsOn(now, user);
-    ClassSession? pick = selected == null
-        ? null
-        : list.where((s) => s.id == selected!.id).cast<ClassSession?>().firstOrNull;
-    pick ??= list.where((s) => s.isOngoing(now)).cast<ClassSession?>().firstOrNull;
-    pick ??= list.where((s) => !s.hasEnded(now)).cast<ClassSession?>().firstOrNull;
-    pick ??= list.isEmpty ? null : list.last;
-    if (_disposed) return;
-    sessions = list;
-    selected = pick;
-    await _refreshCounts();
-    loading = false;
-    _tick();
+    sessions = _schedule.sessionsOn(now, user);
+    if (sessions.isEmpty) return; // hôm nay không có lớp
+    selected = _schedule.ongoing(user) ??
+        sessions.where((s) => s.isUpcoming(now)).firstOrNull ??
+        sessions.last;
   }
 
-  Future<void> select(ClassSession s) async {
-    selected = s;
-    notifyListeners();
-    await _refreshCounts();
-    _tick();
+  /// Giảng viên chọn buổi khác.
+  void select(ClassSession session) {
+    selected = session;
+    token = ''; // bỏ mã của buổi cũ
+    refresh();
   }
 
-  Future<void> toggleOpen() async {
-    final s = selected;
-    if (s == null) return;
-    await _attendance.setOpen(s.id, !isOpen);
-  }
-
-  Future<void> _refreshCounts() async {
-    final s = selected;
-    if (s == null) {
-      isOpen = false;
-      attended = 0;
-      return;
-    }
-    final open = await _attendance.isOpen(s.id);
-    final count = (await _attendance.forSession(s.id)).length;
-    final roster = (await _attendance.roster()).length;
-    if (_disposed) return;
-    isOpen = open;
-    attended = count;
-    rosterSize = roster;
-    notifyListeners();
-  }
-
-  Future<void> _tick() async {
-    if (_disposed) return;
-    final now = DateTime.now();
-    if (now.second % 5 == 0 && selected != null) {
-      try { await _refreshCounts(); } catch (_) {}
-      if (_disposed) return;
-    }
-    secondsLeft = QrTokenService.secondsLeft(now);
-    final s = selected;
-    if (s == null || !isOpen) {
-      token = '';
-    } else if (token.split('|').length < 3 ||
-        token.split('|')[2] != QrTokenService.slotOf(now).toString()) {
+  /// Hỏi máy chủ: buổi này có đang mở không, bao nhiêu người đã có mặt.
+  Future<void> refresh() async {
+    final session = selected;
+    if (session != null) {
       try {
-        final data = await DemoApi.instance.request('GET', '/sessions/${s.id}/qr');
-        if (_disposed || selected?.id != s.id) return;
-        token = data['token'] as String;
-      } catch (_) {
-        token = '';
+        final open = await _attendance.isOpen(session.id);
+        final records = await _attendance.forSession(session.id);
+        if (session != selected) return; // người dùng vừa chọn buổi khác, bỏ kết quả cũ
+        isOpen = open;
+        attended = records.length;
+        error = null;
+      } on AppException catch (e) {
+        error = e.message;
       }
     }
+    loading = false;
     notifyListeners();
+    await _updateQr();
   }
 
-  String get countdownText => mmss(Duration(seconds: secondsLeft));
+  /// Mở nếu đang đóng, đóng nếu đang mở.
+  Future<void> toggleOpen() async {
+    try {
+      await _attendance.setOpen(selected!, !isOpen); // xong thì notifier tự gọi refresh
+    } on AppException catch (e) {
+      error = e.message;
+      notifyListeners();
+    }
+  }
+
+  /// Việc cần làm mỗi giây.
+  void _tick() {
+    final now = DateTime.now();
+    secondsLeft = qrSecondsLeft(now); // cập nhật đồng hồ đếm ngược
+    notifyListeners();
+    if (now.second % 5 == 0) {
+      refresh(); // cứ 5 giây cập nhật số người có mặt
+    } else {
+      _updateQr();
+    }
+  }
+
+  /// Lấy mã mới nếu mã đang hiện không phải của phút này.
+  Future<void> _updateQr() async {
+    final session = selected;
+    if (session == null || !isOpen) {
+      token = ''; // đã đóng điểm danh thì không hiện mã
+      return;
+    }
+    // Phần thứ ba của mã (QRC2|buổi|phút|chữ ký) cho biết mã thuộc phút nào
+    final currentSlot = '|${qrSlot(DateTime.now())}|';
+    if (token.contains(currentSlot)) return; // mã còn mới
+    try {
+      final newToken = await _attendance.qrToken(session.id);
+      if (session == selected) token = newToken;
+    } on AppException {
+      token = ''; // chưa lấy được, giây sau thử lại
+    }
+    notifyListeners();
+  }
 
   @override
   void dispose() {
-    _disposed = true;
-    _timer?.cancel();
-    _attendance.changes.removeListener(_refreshCounts);
+    _timer.cancel();
+    _notifier.removeListener(refresh);
     super.dispose();
   }
 }

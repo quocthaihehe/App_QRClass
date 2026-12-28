@@ -1,49 +1,36 @@
-import 'package:flutter/foundation.dart';
-
+import '../../../core/utils/base_view_model.dart';
 import '../../../data/models/app_user.dart';
-import '../../../data/repositories/repositories.dart';
+import '../../../data/remote/demo_api.dart';
+import '../../../data/repositories/auth_repository.dart';
 
-class AuthViewModel extends ChangeNotifier {
-  AuthViewModel(this._repo) : _user = _repo.currentUser;
+/// Giữ người dùng đang đăng nhập. Router theo dõi lớp này để chuyển màn hình.
+class AuthViewModel extends BaseViewModel {
+  AuthViewModel(this._auth);
 
-  final AuthRepository _repo;
-  AppUser? _user;
-  bool _loading = false;
-  String? _error;
+  final AuthRepository _auth;
 
-  AppUser? get user => _user;
-  bool get isLoggedIn => _user != null;
-  bool get loading => _loading;
-  String? get error => _error;
+  AppUser? user; // null là chưa đăng nhập
+  bool loading = false; // đang chờ máy chủ trả lời
+  String? error; // thông báo lỗi, null là không có lỗi
 
-  Future<bool> login(String email, String password) async {
-    _loading = true;
-    _error = null;
+  bool get isLoggedIn => user != null;
+
+  Future<void> login(String email, String password) async {
+    loading = true; // hiện vòng xoay trên nút
+    error = null; // xóa lỗi cũ
     notifyListeners();
     try {
-      _user = await _repo.login(email, password);
-      _loading = false;
-      notifyListeners();
-      return true;
-    } on AuthException catch (e) {
-      _error = e.message;
-      _loading = false;
-      notifyListeners();
-      return false;
+      user = await _auth.login(email, password);
+    } on AppException catch (e) {
+      error = e.message; // sai mật khẩu hoặc mất kết nối
     }
-  }
-
-  Future<void> logout() async {
-    await _repo.logout();
-    _user = null;
-    _error = null;
+    loading = false;
     notifyListeners();
   }
 
-  Future<void> resetDemoData() async {
-    await _repo.resetDemoData();
-    _user = null;
-    _error = null;
+  void logout() {
+    _auth.logout();
+    user = null; // router thấy null sẽ về màn đăng nhập
     notifyListeners();
   }
 }

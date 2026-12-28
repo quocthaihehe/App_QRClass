@@ -10,12 +10,13 @@ import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/nav_scroll_listener.dart';
 import '../../../core/widgets/section_header.dart';
+import '../../../core/widgets/small_buttons.dart';
 import '../../../core/widgets/status_chip.dart';
 import '../../../data/models/app_user.dart';
-import '../../../data/repositories/repositories.dart';
 import '../../auth/viewmodel/auth_viewmodel.dart';
 import '../viewmodel/profile_viewmodel.dart';
 
+/// Màn Hồ sơ: thông tin cá nhân, giao diện và tài khoản.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key, required this.user});
 
@@ -24,7 +25,7 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (ctx) => ProfileViewModel(user: user, face: ctx.read<FaceRepository>()),
+      create: (context) => ProfileViewModel(user, context.read(), context.read()),
       child: const _ProfileView(),
     );
   }
@@ -39,7 +40,7 @@ class _ProfileView extends StatelessWidget {
     final theme = context.watch<ThemeController>();
     final c = context.colors;
     final user = vm.user;
-    final isStudent = user.role == UserRole.student;
+    final isStudent = user.isStudent;
 
     return SafeArea(
       bottom: false,
@@ -49,6 +50,7 @@ class _ProfileView extends StatelessWidget {
           children: [
             Text('Hồ sơ', style: AppText.display(32, c.text, spacing: -0.02)),
             const SizedBox(height: 18),
+            // Thẻ thông tin: ảnh đại diện, tên, mã số, vai trò
             AppCard(
               padding: const EdgeInsets.all(18),
               radius: 28,
@@ -91,11 +93,13 @@ class _ProfileView extends StatelessWidget {
               child: Text(user.department, style: AppText.body(13, c.muted)),
             ),
             const SizedBox(height: 26),
+            // Chọn bảng màu và chế độ sáng, tối
             const SectionHeader(title: 'Giao diện'),
             const SizedBox(height: 12),
             Row(
+              spacing: 10,
               children: [
-                for (final p in AppPalettes.all) ...[
+                for (final p in AppPalettes.all)
                   Expanded(
                     child: _PaletteCard(
                       spec: p,
@@ -103,13 +107,16 @@ class _ProfileView extends StatelessWidget {
                       onTap: () => theme.setPalette(p.id),
                     ),
                   ),
-                  if (p != AppPalettes.all.last) const SizedBox(width: 10),
-                ],
               ],
             ),
             const SizedBox(height: 12),
-            _ModeSwitch(mode: theme.mode, onChanged: theme.setMode),
+            SegmentedBar(
+              labels: const ['Theo máy', 'Sáng', 'Tối'], // đúng thứ tự của ThemeMode
+              selected: theme.mode.index,
+              onChanged: (i) => theme.setMode(ThemeMode.values[i]),
+            ),
             const SizedBox(height: 26),
+            // Các mục của tài khoản, khác nhau theo vai trò
             const SectionHeader(title: 'Tài khoản'),
             const SizedBox(height: 12),
             AppCard(
@@ -133,13 +140,17 @@ class _ProfileView extends StatelessWidget {
                       onTap: () => context.push('/face'),
                     ),
                     _Divider(),
+                  ] else ...[
+                    _Row(
+                      icon: Icons.face_retouching_natural_rounded,
+                      title: 'Yêu cầu đổi khuôn mặt',
+                      trailing: vm.faceRequests == 0
+                          ? null
+                          : StatusChip(label: '${vm.faceRequests} chờ duyệt', tone: ChipTone.warning),
+                      onTap: () => context.push('/face-requests'),
+                    ),
+                    _Divider(),
                   ],
-                  _Row(
-                    icon: Icons.restart_alt_rounded,
-                    title: 'Đặt lại dữ liệu mẫu',
-                    onTap: () => _confirmReset(context),
-                  ),
-                  _Divider(),
                   _Row(
                     icon: Icons.logout_rounded,
                     title: 'Đăng xuất',
@@ -152,7 +163,7 @@ class _ProfileView extends StatelessWidget {
             const SizedBox(height: 22),
             Center(
               child: Text(
-                'QRClass 1.0 · dữ liệu mẫu trên máy',
+                'QRClass 1.0',
                 style: AppText.body(12, c.muted),
               ),
             ),
@@ -161,43 +172,16 @@ class _ProfileView extends StatelessWidget {
       ),
     );
   }
-
-  Future<void> _confirmReset(BuildContext context) async {
-    final c = context.colors;
-    final auth = context.read<AuthViewModel>();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: c.card,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text('Đặt lại dữ liệu mẫu?', style: AppText.display(20, c.text)),
-        content: Text(
-          'Điểm danh, đơn nghỉ và đăng ký khuôn mặt sẽ về như lúc mới cài. Bạn sẽ được đăng xuất.',
-          style: AppText.body(14, c.muted, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text('Huỷ', style: AppText.body(14, c.muted)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text('Đặt lại', style: AppText.body(14, c.danger, weight: FontWeight.w700)),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) await auth.resetDemoData();
-  }
 }
 
+/// Đường kẻ giữa các mục.
 class _Divider extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Divider(height: 1, thickness: 1, indent: 56, color: context.colors.line);
 }
 
+/// Một mục bấm được: biểu tượng, tên và mũi tên.
 class _Row extends StatelessWidget {
   const _Row({
     required this.icon,
@@ -210,8 +194,8 @@ class _Row extends StatelessWidget {
   final IconData icon;
   final String title;
   final VoidCallback onTap;
-  final Widget? trailing;
-  final bool danger;
+  final Widget? trailing; // nhãn phụ ở bên phải
+  final bool danger; // mục màu đỏ, dùng cho Đăng xuất
 
   @override
   Widget build(BuildContext context) {
@@ -236,6 +220,7 @@ class _Row extends StatelessWidget {
   }
 }
 
+/// Thẻ xem trước một bảng màu, bảng đang dùng có viền.
 class _PaletteCard extends StatelessWidget {
   const _PaletteCard({required this.spec, required this.selected, required this.onTap});
 
@@ -246,8 +231,7 @@ class _PaletteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final p = spec.of(dark ? Brightness.dark : Brightness.light);
+    final p = spec.of(Theme.of(context).brightness); // bản sáng hoặc tối đang dùng
     return Pressable(
       onTap: onTap,
       scale: 0.96,
@@ -262,6 +246,7 @@ class _PaletteCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Ba chấm màu: màu nhấn, màu chữ, màu thẻ
             Container(
               height: 54,
               decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(14)),
@@ -288,6 +273,7 @@ class _PaletteCard extends StatelessWidget {
     );
   }
 
+  /// Một chấm màu tròn.
   Widget _dot(Color color) => Container(
         width: 16,
         height: 16,
@@ -297,50 +283,4 @@ class _PaletteCard extends StatelessWidget {
           border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
         ),
       );
-}
-
-class _ModeSwitch extends StatelessWidget {
-  const _ModeSwitch({required this.mode, required this.onChanged});
-
-  final ThemeMode mode;
-  final ValueChanged<ThemeMode> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    Widget seg(String label, ThemeMode m) {
-      final on = mode == m;
-      return Expanded(
-        child: Pressable(
-          onTap: () => onChanged(m),
-          scale: 0.97,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 260),
-            height: 40,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? c.accent : Colors.transparent,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Text(
-              label,
-              style: AppText.body(13, on ? c.onAccent : c.muted, weight: FontWeight.w600),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(20)),
-      child: Row(
-        children: [
-          seg('Theo máy', ThemeMode.system),
-          seg('Sáng', ThemeMode.light),
-          seg('Tối', ThemeMode.dark),
-        ],
-      ),
-    );
-  }
 }

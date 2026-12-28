@@ -1,115 +1,75 @@
-import 'package:flutter/foundation.dart';
-
+import '../../../core/utils/base_view_model.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/attendance_record.dart';
 import '../../../data/models/class_session.dart';
-import '../../../data/repositories/repositories.dart';
+import '../../../data/remote/demo_api.dart';
+import '../../../data/repositories/attendance_repository.dart';
+import '../../../data/repositories/face_repository.dart';
+import '../../../data/repositories/schedule_repository.dart';
 
+/// Các trạng thái: chờ quét, cần đăng ký khuôn mặt, đang xác minh, thành công, lỗi.
 enum ScanPhase { idle, needFace, verifying, success, error }
 
-/// Luồng quét QR và xác minh khuôn mặt trước khi gửi điểm danh lên backend.
-class ScanViewModel extends ChangeNotifier {
-  ScanViewModel({
-    required this.user,
-    required ScheduleRepository schedule,
-    required AttendanceRepository attendance,
-    required FaceRepository face,
-  })  : _schedule = schedule,
-        _attendance = attendance,
-        _face = face {
-    refresh();
+/// Dữ liệu của màn điểm danh (sinh viên).
+///
+/// Thứ tự: quét QR -> máy chủ kiểm tra mã -> chụp khuôn mặt -> máy chủ so khuôn mặt -> có mặt.
+class ScanViewModel extends BaseViewModel {
+  ScanViewModel(this.user, this._schedule, this._attendance, this._face) {
+    session = _schedule.ongoing(user);
   }
 
   final AppUser user;
   final ScheduleRepository _schedule;
   final AttendanceRepository _attendance;
   final FaceRepository _face;
-  bool _disposed = false;
 
   ScanPhase phase = ScanPhase.idle;
   String? error;
-  ClassSession? session;
-  AttendanceRecord? result;
-  String? _pendingToken;
+  ClassSession? session; // buổi học đang diễn ra
+  AttendanceRecord? result; // kết quả khi điểm danh thành công
 
-  Future<void> refresh() async {
-    final s = await _schedule.ongoing(user, DateTime.now());
-    if (_disposed) return;
-    session = s;
+  /// Xử lý mã QR vừa quét.
+  /// [captureFace] mở camera chụp khuôn mặt, trả về null nếu người dùng hủy.
+  Future<void> checkIn(String qrToken, Future<List<double>?> Function() captureFace) async {
+    session = _schedule.ongoing(user);
+    final current = session;
+    if (current == null) return _fail('Hiện không có lớp nào đang diễn ra.');
+    // Mã QR có dạng QRC2|mã buổi học|..., phải đúng buổi đang học
+    if (!qrToken.startsWith('QRC2|${current.id}|')) {
+      return _fail('Mã QR không thuộc buổi học hiện tại.');
+    }
+    _setPhase(ScanPhase.verifying);
+    try {
+      // Chưa đăng ký khuôn mặt thì dừng lại và mời đăng ký
+      if (!await _face.isRegistered()) return _setPhase(ScanPhase.needFace);
+      // Kiểm tra mã trước, nên chụp khuôn mặt lâu cũng không làm mã hết hạn
+      final ticket = await _attendance.scan(qrToken);
+      final face = await captureFace();
+      if (face == null) return _fail('Chưa chụp được khuôn mặt, hãy thử lại.');
+      await _attendance.checkIn(ticket, face);
+      result = AttendanceRecord(studentId: user.id, session: current, checkedAt: DateTime.now());
+      _setPhase(ScanPhase.success);
+    } on AppException catch (e) {
+      _fail(e.message); // lỗi từ máy chủ, ví dụ "Khuôn mặt không khớp"
+    }
+  }
+
+  /// Quay về trạng thái chờ quét.
+  void reset() {
+    result = null;
+    session = _schedule.ongoing(user);
+    _setPhase(ScanPhase.idle);
+  }
+
+  void _setPhase(ScanPhase next) {
+    phase = next;
+    error = null;
     notifyListeners();
   }
 
   void _fail(String message) {
-    error = message;
     phase = ScanPhase.error;
+    error = message;
     notifyListeners();
-  }
-
-  Future<void> scanToken(
-    String token, {
-    bool skipFace = false,
-    Future<bool> Function()? captureFace,
-  }) async {
-    if (phase == ScanPhase.verifying) return;
-    _pendingToken = token;
-    error = null;
-    try {
-      final s = await _schedule.ongoing(user, DateTime.now());
-      if (_disposed) return;
-      session = s;
-      if (s == null) {
-        _fail('Hiện không có lớp nào đang diễn ra.');
-        return;
-      }
-      if (!token.startsWith('QRC2|${s.id}|')) {
-        _fail('Mã QR không thuộc buổi học hiện tại.');
-        return;
-      }
-      if (!await _attendance.isOpen(s.id)) {
-        _fail('Giảng viên chưa mở điểm danh cho lớp này.');
-        return;
-      }
-      if (!skipFace && !await _face.isRegistered(user.id)) {
-        phase = ScanPhase.needFace;
-        notifyListeners();
-        return;
-      }
-      phase = ScanPhase.verifying;
-      notifyListeners();
-      if (!skipFace) {
-        final captured = await captureFace?.call() ?? false;
-        if (!captured) {
-          _fail('Chưa chụp được khuôn mặt, hãy thử lại.');
-          return;
-        }
-      }
-      result = await _attendance.checkIn(student: user, session: s, token: token);
-      if (_disposed) return;
-      phase = ScanPhase.success;
-      notifyListeners();
-    } on AttendanceException catch (e) {
-      if (!_disposed) _fail(e.message);
-    } catch (e) {
-      if (!_disposed) _fail(e.toString());
-    }
-  }
-
-  Future<void> continueWithQr() async {
-    final token = _pendingToken;
-    if (token != null) await scanToken(token, skipFace: true);
-  }
-
-  void reset() {
-    phase = ScanPhase.idle;
-    error = null;
-    result = null;
-    notifyListeners();
-    refresh();
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
   }
 }

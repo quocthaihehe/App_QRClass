@@ -1,64 +1,66 @@
-import 'package:flutter/foundation.dart';
-
+import '../../../core/utils/base_view_model.dart';
+import '../../../data/data_notifier.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/leave_request.dart';
-import '../../../data/repositories/repositories.dart';
+import '../../../data/remote/demo_api.dart';
+import '../../../data/repositories/leave_repository.dart';
 
-class LeaveViewModel extends ChangeNotifier {
-  LeaveViewModel({required this.user, required LeaveRepository leaves}) : _leaves = leaves {
-    _leaves.changes.addListener(load);
+/// Dữ liệu của màn đơn nghỉ. Sinh viên xem đơn của mình, giảng viên duyệt đơn.
+class LeaveViewModel extends BaseViewModel {
+  LeaveViewModel(this.user, this._leaves, this._notifier) {
+    _notifier.addListener(load);
     load();
   }
 
   final AppUser user;
   final LeaveRepository _leaves;
-  bool _disposed = false;
+  final DataNotifier _notifier;
 
-  List<LeaveRequest> requests = const [];
+  List<LeaveRequest> requests = []; // tất cả đơn
   bool loading = true;
+  String? error;
+  bool showPending = true; // giảng viên: đang xem thẻ "Chờ duyệt" hay "Đã xử lý"
 
-  /// Chỉ dùng cho giảng viên: đang xem tab "Chờ duyệt" hay "Đã xử lý".
-  bool showPending = true;
+  bool get isStudent => user.isStudent;
 
-  bool get isStudent => user.role == UserRole.student;
+  /// Số đơn đang chờ duyệt.
+  int get pendingCount => requests.where((r) => r.isPending).length;
 
-  List<LeaveRequest> get pending =>
-      requests.where((e) => e.status == LeaveStatus.pending).toList();
-  List<LeaveRequest> get handled =>
-      requests.where((e) => e.status != LeaveStatus.pending).toList();
-
+  /// Các đơn cần hiện trên màn hình.
   List<LeaveRequest> get visible {
-    if (isStudent) return requests;
-    return showPending ? pending : handled;
+    if (isStudent) return requests; // sinh viên thấy hết đơn của mình
+    return requests.where((r) => r.isPending == showPending).toList();
   }
 
-  void setTab(bool pendingTab) {
-    showPending = pendingTab;
+  /// Giảng viên chuyển giữa hai thẻ.
+  void setTab(bool pending) {
+    showPending = pending;
     notifyListeners();
   }
 
   Future<void> load() async {
-    final list = isStudent
-        ? await _leaves.forStudent(user.id)
-        : await _leaves.forLecturer(user.id);
-    if (_disposed) return;
-    requests = list;
+    try {
+      requests = await _leaves.all();
+      error = null;
+    } on AppException catch (e) {
+      error = e.message;
+    }
     loading = false;
     notifyListeners();
   }
 
-  Future<void> review(LeaveRequest r, {required bool approved}) {
+  /// Duyệt hoặc từ chối đơn, kèm lời nhắn có sẵn cho sinh viên.
+  Future<void> review(LeaveRequest request, {required bool approved}) {
     return _leaves.review(
-      r.id,
+      request.id,
       approved: approved,
-      note: approved ? 'Đã nhận đơn.' : 'Mời em gặp thầy để trao đổi thêm.',
+      note: approved ? 'Đã nhận đơn.' : 'Mời em gặp giảng viên để trao đổi thêm.',
     );
   }
 
   @override
   void dispose() {
-    _disposed = true;
-    _leaves.changes.removeListener(load);
+    _notifier.removeListener(load);
     super.dispose();
   }
 }

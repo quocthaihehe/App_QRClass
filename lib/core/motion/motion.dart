@@ -1,17 +1,18 @@
 import 'package:flutter/animation.dart';
 
-/// Thời lượng và đường cong dùng chung, không đặt số trực tiếp trong widget.
+/// Thời lượng và kiểu chuyển động dùng chung, để cả app chuyển động giống nhau.
 class Motion {
   Motion._();
 
-  static const Curve spring = Cubic(0.34, 1.56, 0.64, 1);
-  static const Curve dot = Cubic(0.34, 1.8, 0.64, 1);
-  static const Curve standard = Curves.easeOutCubic;
+  // Kiểu chuyển động
+  static const Curve spring = Cubic(0.34, 1.56, 0.64, 1); // nảy nhẹ
+  static const Curve dot = Cubic(0.34, 1.8, 0.64, 1); // nảy mạnh hơn
+  static const Curve standard = Curves.easeOutCubic; // nhanh rồi chậm dần
 
-  static const Duration press = Duration(milliseconds: 120);
-  static const Duration color = Duration(milliseconds: 260);
-  static const Duration dotMove = Duration(milliseconds: 380);
-  static const Duration qrCell = Duration(milliseconds: 480);
-  static const Duration theme = Duration(milliseconds: 300);
-  static const Duration navSlide = Duration(milliseconds: 320);
+  // Thời lượng
+  static const Duration press = Duration(milliseconds: 120); // nhấn nút
+  static const Duration color = Duration(milliseconds: 260); // đổi màu
+  static const Duration dotMove = Duration(milliseconds: 380); // dấu chấm ở thanh điều hướng
+  static const Duration qrCell = Duration(milliseconds: 480); // ô vuông ở màn quét
+  static const Duration navSlide = Duration(milliseconds: 320); // ẩn hiện thanh điều hướng
 }

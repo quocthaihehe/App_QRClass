@@ -19,14 +19,14 @@ class FloatingNavBar extends StatelessWidget {
     required this.qrRingColor,
   });
 
-  final int index;
-  final ValueChanged<int> onTap;
-  final String initials;
-  final Color qrRingColor;
+  final int index; // thẻ đang chọn
+  final ValueChanged<int> onTap; // gọi khi chạm một thẻ, kèm số thứ tự
+  final String initials; // chữ trong ảnh đại diện
+  final Color qrRingColor; // viền nút QR, trùng màu nền màn hình
 
-  static const double barHeight = 70;
-  static const double buttonSize = 64;
-  static const double raise = 24;
+  static const double barHeight = 70; // chiều cao thanh
+  static const double buttonSize = 64; // cỡ nút QR
+  static const double raise = 24; // nút QR nhô lên bao nhiêu
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +39,7 @@ class FloatingNavBar extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
+          // Thanh nền bo tròn, mờ như kính, có bóng đổ
           Positioned(
             left: 0,
             right: 0,
@@ -69,7 +70,7 @@ class FloatingNavBar extends StatelessWidget {
                       children: [
                         Expanded(child: _tab(c, 0, NavIconKind.home)),
                         Expanded(child: _tab(c, 1, NavIconKind.schedule)),
-                        const Expanded(child: SizedBox.shrink()),
+                        const Expanded(child: SizedBox.shrink()), // chỗ trống cho nút QR
                         Expanded(child: _tab(c, 3, NavIconKind.leave)),
                         Expanded(child: _avatarTab(c)),
                       ],
@@ -79,6 +80,7 @@ class FloatingNavBar extends StatelessWidget {
               ),
             ),
           ),
+          // Nút QR nằm giữa, nhô lên trên thanh
           Positioned(
             left: 0,
             right: 0,
@@ -90,6 +92,7 @@ class FloatingNavBar extends StatelessWidget {
     );
   }
 
+  /// Một thẻ có biểu tượng. Khi được chọn, biểu tượng tô đặc dần.
   Widget _tab(AppColors c, int i, NavIconKind kind) {
     final selected = index == i;
     return _TabSlot(
@@ -109,6 +112,7 @@ class FloatingNavBar extends StatelessWidget {
     );
   }
 
+  /// Thẻ Hồ sơ, hiện ảnh đại diện bằng chữ.
   Widget _avatarTab(AppColors c) {
     final selected = index == 4;
     return _TabSlot(
@@ -132,6 +136,7 @@ class FloatingNavBar extends StatelessWidget {
   }
 }
 
+/// Khung của một thẻ: biểu tượng và dấu chấm nhỏ khi được chọn.
 class _TabSlot extends StatelessWidget {
   const _TabSlot({required this.selected, required this.onTap, required this.icon});
 
@@ -168,6 +173,7 @@ class _TabSlot extends StatelessWidget {
   }
 }
 
+/// Nút QR ở giữa thanh điều hướng.
 class _QrButton extends StatelessWidget {
   const _QrButton({required this.active, required this.ringColor, required this.onTap});
 

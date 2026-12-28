@@ -9,106 +9,100 @@ import '../../../core/widgets/status_chip.dart';
 import '../../../data/models/leave_request.dart';
 import 'evidence.dart';
 
+/// Thẻ hiện một đơn xin nghỉ.
 class LeaveCard extends StatelessWidget {
   const LeaveCard({
     super.key,
     required this.request,
-    required this.showStudent,
-    this.onApprove,
-    this.onReject,
+    required this.forLecturer,
+    required this.onReview,
   });
 
   final LeaveRequest request;
-  final bool showStudent;
-  final VoidCallback? onApprove;
-  final VoidCallback? onReject;
+  final bool forLecturer; // giảng viên thì hiện tên sinh viên và nút duyệt
+  final ValueChanged<bool> onReview; // true là duyệt, false là từ chối
+
+  /// Nhãn trạng thái của đơn.
+  StatusChip _statusChip() {
+    switch (request.status) {
+      case LeaveStatus.pending:
+        return const StatusChip(label: 'Chờ duyệt', tone: ChipTone.warning);
+      case LeaveStatus.approved:
+        return const StatusChip(label: 'Đã duyệt', tone: ChipTone.success);
+      case LeaveStatus.rejected:
+        return const StatusChip(label: 'Từ chối', tone: ChipTone.danger);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final r = request;
-    final (String label, ChipTone tone) = switch (r.status) {
-      LeaveStatus.pending => ('Chờ duyệt', ChipTone.warning),
-      LeaveStatus.approved => ('Đã duyệt', ChipTone.success),
-      LeaveStatus.rejected => ('Từ chối', ChipTone.danger),
-    };
+    final start = request.sessionStart;
+    final weekday = weekdayLong[start.weekday - 1].toLowerCase();
     return AppCard(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Tên sinh viên hoặc tên môn, bên phải là trạng thái
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (showStudent) ...[
-                      Text(r.studentName, style: AppText.display(16, c.text, weight: FontWeight.w600)),
-                      const SizedBox(height: 2),
-                      Text(r.courseName, style: AppText.body(14, c.muted)),
-                    ] else
-                      Text(
-                        r.courseName,
-                        style: AppText.display(16, c.text, weight: FontWeight.w600),
-                      ),
-                  ],
+                child: Text(
+                  forLecturer ? request.studentName : request.courseName,
+                  style: AppText.display(16, c.text, weight: FontWeight.w600),
                 ),
               ),
               const SizedBox(width: 10),
-              StatusChip(label: label, tone: tone),
+              _statusChip(),
             ],
           ),
+          if (forLecturer) Text(request.courseName, style: AppText.body(14, c.muted)),
           const SizedBox(height: 10),
-          Text(
-            'Buổi ${weekdayLong[r.sessionStart.weekday - 1].toLowerCase()}, ${dm(r.sessionStart)} · ${hm(r.sessionStart)}',
-            style: AppText.mono(12, c.muted),
-          ),
+
+          // Buổi học xin nghỉ và lý do
+          Text('Buổi $weekday, ${dm(start)} · ${hm(start)}', style: AppText.mono(12, c.muted)),
           const SizedBox(height: 10),
-          Text(r.reason, style: AppText.body(14, c.text, height: 1.4)),
-          if (r.attachments.isNotEmpty) ...[
+          Text(request.reason, style: AppText.body(14, c.text, height: 1.4)),
+
+          // Ảnh minh chứng, chạm vào để xem lớn
+          if (request.attachments.isNotEmpty) ...[
             const SizedBox(height: 12),
             Row(
+              spacing: 10,
               children: [
-                for (var i = 0; i < r.attachments.length; i++) ...[
-                  EvidenceThumb(
-                    path: r.attachments[i],
-                    size: 64,
-                    onTap: () => showEvidenceViewer(context, r.attachments, i),
-                  ),
-                  const SizedBox(width: 10),
-                ],
+                for (final path in request.attachments) EvidenceThumb(path: path, size: 64),
               ],
             ),
           ],
-          if (r.note != null && r.status != LeaveStatus.pending) ...[
+
+          // Lời nhắn của giảng viên
+          if (request.note != null) ...[
             const SizedBox(height: 10),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: c.bg,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Text('GV: ${r.note}', style: AppText.body(13, c.muted, height: 1.4)),
+              decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(14)),
+              child: Text('GV: ${request.note}', style: AppText.body(13, c.muted, height: 1.4)),
             ),
           ],
-          if (onApprove != null && onReject != null) ...[
+
+          // Nút của giảng viên, chỉ hiện khi đơn đang chờ
+          if (forLecturer && request.isPending) ...[
             const SizedBox(height: 14),
             Row(
+              spacing: 10,
               children: [
                 Expanded(
                   child: AppButton(
                     label: 'Từ chối',
                     height: 46,
                     kind: AppButtonKind.danger,
-                    onTap: onReject,
+                    onTap: () => onReview(false),
                   ),
                 ),
-                const SizedBox(width: 10),
                 Expanded(
-                  child: AppButton(label: 'Duyệt', height: 46, onTap: onApprove),
+                  child: AppButton(label: 'Duyệt', height: 46, onTap: () => onReview(true)),
                 ),
               ],
             ),

@@ -6,16 +6,19 @@ import 'package:provider/provider.dart';
 import '../core/theme/theme_controller.dart';
 import '../core/utils/clock.dart';
 import '../core/widgets/nav_scroll_listener.dart';
-import '../data/mock/mock_database.dart';
-import '../data/mock/mock_repositories.dart';
-import '../data/repositories/repositories.dart';
+import '../data/data_notifier.dart';
+import '../data/repositories/attendance_repository.dart';
+import '../data/repositories/auth_repository.dart';
+import '../data/repositories/face_repository.dart';
+import '../data/repositories/leave_repository.dart';
+import '../data/repositories/schedule_repository.dart';
 import '../features/auth/viewmodel/auth_viewmodel.dart';
 import 'router.dart';
 
+/// Widget gốc: tạo các đối tượng dùng chung và phát cho mọi màn hình.
 class QRClassApp extends StatefulWidget {
-  const QRClassApp({super.key, required this.db, required this.theme});
+  const QRClassApp({super.key, required this.theme});
 
-  final MockDatabase db;
   final ThemeController theme;
 
   @override
@@ -23,15 +26,11 @@ class QRClassApp extends StatefulWidget {
 }
 
 class _QRClassAppState extends State<QRClassApp> {
-  late final AuthRepository _authRepo = MockAuthRepository(widget.db);
-  late final ScheduleRepository _scheduleRepo = MockScheduleRepository(widget.db);
-  late final AttendanceRepository _attendanceRepo = MockAttendanceRepository(widget.db);
-  late final LeaveRepository _leaveRepo = MockLeaveRepository(widget.db);
-  late final FaceRepository _faceRepo = MockFaceRepository(widget.db);
-  late final AuthViewModel _auth = AuthViewModel(_authRepo);
-  late final NavVisibility _nav = NavVisibility();
-  late final Clock _clock = Clock();
-  late final GoRouter _router = buildRouter(_auth);
+  final _notifier = DataNotifier(); // báo khi dữ liệu thay đổi
+  final _nav = NavVisibility(); // ẩn hiện thanh điều hướng
+  final _clock = Clock(); // đồng hồ chạy mỗi giây
+  final _auth = AuthViewModel(AuthRepository()); // người dùng đang đăng nhập
+  late final GoRouter _router = buildRouter(_auth); // danh sách màn hình
 
   @override
   void dispose() {
@@ -39,48 +38,52 @@ class _QRClassAppState extends State<QRClassApp> {
     _auth.dispose();
     _nav.dispose();
     _clock.dispose();
+    _notifier.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // MultiProvider đặt các đối tượng ở gốc. Màn hình lấy ra bằng:
+    //   context.read<Lớp>()  - lấy một lần
+    //   context.watch<Lớp>() - lấy và tự vẽ lại mỗi khi đối tượng thay đổi
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider<ThemeController>.value(value: widget.theme),
-        ChangeNotifierProvider<AuthViewModel>.value(value: _auth),
-        ChangeNotifierProvider<NavVisibility>.value(value: _nav),
-        Provider<Clock>.value(value: _clock),
-        Provider<AuthRepository>.value(value: _authRepo),
-        Provider<ScheduleRepository>.value(value: _scheduleRepo),
-        Provider<AttendanceRepository>.value(value: _attendanceRepo),
-        Provider<LeaveRepository>.value(value: _leaveRepo),
-        Provider<FaceRepository>.value(value: _faceRepo),
+        ChangeNotifierProvider.value(value: widget.theme),
+        ChangeNotifierProvider.value(value: _auth),
+        ChangeNotifierProvider.value(value: _nav),
+        ChangeNotifierProvider.value(value: _notifier),
+        Provider.value(value: _clock),
+        Provider(create: (_) => ScheduleRepository()),
+        Provider(create: (_) => AttendanceRepository(_notifier)),
+        Provider(create: (_) => LeaveRepository(_notifier)),
+        Provider(create: (_) => FaceRepository(_notifier)),
       ],
-      child: Consumer<ThemeController>(
-        builder: (context, tc, _) {
-          return MaterialApp.router(
-            title: 'QRClass',
-            debugShowCheckedModeBanner: false,
-            routerConfig: _router,
-            theme: tc.light,
-            darkTheme: tc.dark,
-            themeMode: tc.mode,
-            themeAnimationDuration: const Duration(milliseconds: 300),
-            themeAnimationCurve: Curves.easeOut,
-            builder: (context, child) {
-              final dark = Theme.of(context).brightness == Brightness.dark;
-              final base = dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark;
-              return AnnotatedRegion<SystemUiOverlayStyle>(
-                value: base.copyWith(
-                  statusBarColor: Colors.transparent,
-                  systemNavigationBarColor: Colors.transparent,
-                ),
-                child: child ?? const SizedBox.shrink(),
-              );
-            },
-          );
-        },
-      ),
+      child: Builder(builder: _buildMaterialApp),
+    );
+  }
+
+  Widget _buildMaterialApp(BuildContext context) {
+    final theme = context.watch<ThemeController>(); // đổi màu thì vẽ lại cả app
+    return MaterialApp.router(
+      title: 'QRClass',
+      debugShowCheckedModeBanner: false, // bỏ chữ DEBUG ở góc
+      routerConfig: _router,
+      theme: theme.light, // giao diện sáng
+      darkTheme: theme.dark, // giao diện tối
+      themeMode: theme.mode, // sáng, tối hay theo máy
+      builder: (context, child) {
+        // Chọn màu biểu tượng pin, sóng... cho dễ nhìn trên nền sáng hoặc tối
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        final style = dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: style.copyWith(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
+          ),
+          child: child!,
+        );
+      },
     );
   }
 }

@@ -1,67 +1,87 @@
-import 'package:flutter/foundation.dart';
-
+import '../../../core/utils/base_view_model.dart';
+import '../../../data/data_notifier.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/attendance_record.dart';
 import '../../../data/models/class_session.dart';
-import '../../../data/repositories/repositories.dart';
+import '../../../data/remote/demo_api.dart';
+import '../../../data/repositories/attendance_repository.dart';
+import '../../../data/repositories/leave_repository.dart';
+import '../../../data/repositories/schedule_repository.dart';
 
+/// Một dòng trong danh sách lớp.
 class AttendeeRow {
-  const AttendeeRow(this.student, this.record);
+  const AttendeeRow(this.student, this.record, this.onLeave);
+
   final AppUser student;
-  final AttendanceRecord? record;
+  final AttendanceRecord? record; // null là chưa điểm danh
+  final bool onLeave; // đơn nghỉ buổi này đã được duyệt
+
   bool get present => record != null;
 }
 
-class AttendeesViewModel extends ChangeNotifier {
-  AttendeesViewModel({
-    required this.sessionId,
-    required ScheduleRepository schedule,
-    required AttendanceRepository attendance,
-  })  : _schedule = schedule,
-        _attendance = attendance {
-    _attendance.changes.addListener(load);
+/// Dữ liệu của màn danh sách điểm danh (giảng viên).
+class AttendeesViewModel extends BaseViewModel {
+  AttendeesViewModel(String sessionId, ScheduleRepository schedule, this._attendance,
+      this._leaves, this._notifier)
+      : session = schedule.byId(sessionId) {
+    _notifier.addListener(load);
     load();
   }
 
-  final String sessionId;
-  final ScheduleRepository _schedule;
+  final ClassSession? session;
   final AttendanceRepository _attendance;
-  bool _disposed = false;
+  final LeaveRepository _leaves;
+  final DataNotifier _notifier;
 
-  ClassSession? session;
-  List<AttendeeRow> rows = const [];
+  List<AttendeeRow> rows = []; // mỗi sinh viên một dòng
   bool loading = true;
+  String? error;
 
-  int get presentCount => rows.where((r) => r.present).length;
+  int get presentCount => rows.where((row) => row.present).length;
 
   Future<void> load() async {
-    final s = await _schedule.byId(sessionId);
-    final roster = await _attendance.roster();
-    final records = await _attendance.forSession(sessionId);
-    final byStudent = {for (final r in records) r.studentId: r};
-    if (_disposed) return;
-    session = s;
-    rows = [for (final u in roster) AttendeeRow(u, byStudent[u.id])];
+    final current = session;
+    if (current == null) return;
+    try {
+      final records = await _attendance.forSession(current.id);
+      final leaves = await _leaves.all();
+      // Tra nhanh theo id sinh viên: ai đã điểm danh, ai được nghỉ
+      final recordOf = {for (final record in records) record.studentId: record};
+      final onLeave = {
+        for (final leave in leaves)
+          if (leave.isApproved && leave.sessionId == current.id) leave.studentId,
+      };
+      rows = [
+        for (final student in _attendance.roster)
+          AttendeeRow(student, recordOf[student.id], onLeave.contains(student.id)),
+      ];
+      error = null;
+    } on AppException catch (e) {
+      error = e.message;
+    }
     loading = false;
     notifyListeners();
   }
 
-  Future<void> setPresent(AppUser student, bool present) async {
-    final s = session;
-    if (s == null) return;
-    await _attendance.markManual(session: s, student: student, present: present);
-  }
+  /// Điểm danh tay cho một sinh viên.
+  Future<void> setPresent(AppUser student, bool present) =>
+      _attendance.mark(session!, student, present: present);
 
+  /// Giả lập một bạn chưa có mặt vừa quét mã. Cả lớp có mặt rồi thì trả về null.
   Future<AppUser?> simulateOne() async {
-    final s = session;
-    if (s == null) return null;
-    return _attendance.simulateRandomStudent(s);
+    final waiting = [
+      for (final row in rows)
+        if (!row.present && !row.onLeave) row.student,
+    ];
+    if (waiting.isEmpty) return null;
+    waiting.shuffle(); // xáo trộn để chọn ngẫu nhiên
+    await _attendance.mark(session!, waiting.first, present: true, simulated: true);
+    return waiting.first;
   }
 
   @override
   void dispose() {
-    _disposed = true;
-    _attendance.changes.removeListener(load);
+    _notifier.removeListener(load);
     super.dispose();
   }
 }

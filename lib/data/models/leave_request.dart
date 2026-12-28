@@ -1,84 +1,57 @@
+/// Trạng thái đơn: chờ duyệt, đã duyệt, bị từ chối.
 enum LeaveStatus { pending, approved, rejected }
 
+/// Một đơn xin nghỉ học.
 class LeaveRequest {
   const LeaveRequest({
     required this.id,
-    required this.studentId,
     required this.studentName,
-    required this.lecturerId,
     required this.sessionId,
     required this.courseName,
     required this.sessionStart,
     required this.reason,
     required this.status,
     required this.createdAt,
+    required this.studentId,
     this.reviewedAt,
     this.note,
     this.attachments = const [],
   });
 
-  final String id;
-  final String studentId;
-  final String studentName;
-  final String lecturerId;
-  final String sessionId;
-  final String courseName;
-  final DateTime sessionStart;
-  final String reason;
-  final LeaveStatus status;
-  final DateTime createdAt;
-  final DateTime? reviewedAt;
-  final String? note;
+  final String id; // mã đơn
+  final String studentId; // id người gửi
+  final String studentName; // tên ghi trong đơn
+  final String sessionId; // buổi học xin nghỉ
+  final String courseName; // tên môn
+  final DateTime sessionStart; // giờ bắt đầu buổi học
+  final String reason; // lý do
+  final LeaveStatus status; // trạng thái duyệt
+  final DateTime createdAt; // lúc gửi đơn
+  final DateTime? reviewedAt; // lúc giảng viên duyệt; null là chưa duyệt
+  final String? note; // lời nhắn của giảng viên
+  final List<String> attachments; // địa chỉ các ảnh minh chứng
 
-  /// Đường dẫn ảnh minh chứng lưu trên máy.
-  final List<String> attachments;
+  bool get isPending => status == LeaveStatus.pending;
+  bool get isApproved => status == LeaveStatus.approved;
 
-  LeaveRequest review(LeaveStatus newStatus, {String? note}) => LeaveRequest(
-        id: id,
-        studentId: studentId,
-        studentName: studentName,
-        lecturerId: lecturerId,
-        sessionId: sessionId,
-        courseName: courseName,
-        sessionStart: sessionStart,
-        reason: reason,
-        status: newStatus,
-        createdAt: createdAt,
-        reviewedAt: DateTime.now(),
-        note: note,
-        attachments: attachments,
-      );
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'studentId': studentId,
-        'studentName': studentName,
-        'lecturerId': lecturerId,
-        'sessionId': sessionId,
-        'courseName': courseName,
-        'sessionStart': sessionStart.toIso8601String(),
-        'reason': reason,
-        'status': status.name,
-        'createdAt': createdAt.toIso8601String(),
-        'reviewedAt': reviewedAt?.toIso8601String(),
-        'note': note,
-        'attachments': attachments,
-      };
-
-  factory LeaveRequest.fromJson(Map<String, dynamic> j) => LeaveRequest(
-        id: j['id'] as String,
-        studentId: j['studentId'] as String,
-        studentName: j['studentName'] as String,
-        lecturerId: j['lecturerId'] as String,
-        sessionId: j['sessionId'] as String,
-        courseName: j['courseName'] as String,
-        sessionStart: DateTime.parse(j['sessionStart'] as String),
-        reason: j['reason'] as String,
-        status: LeaveStatus.values.byName(j['status'] as String),
-        createdAt: DateTime.parse(j['createdAt'] as String),
-        reviewedAt:
-            j['reviewedAt'] == null ? null : DateTime.parse(j['reviewedAt'] as String),
-        note: j['note'] as String?,
-        attachments: ((j['attachments'] as List?) ?? const []).cast<String>(),
-      );
+  /// Tạo đơn từ dữ liệu JSON của máy chủ.
+  /// [imageUrl] đổi id ảnh thành địa chỉ tải ảnh.
+  factory LeaveRequest.fromJson(Map<String, dynamic> json, String Function(String id) imageUrl) {
+    final reviewedAt = json['reviewedAt'];
+    return LeaveRequest(
+      id: json['id'],
+      studentId: json['studentId'],
+      studentName: json['studentName'],
+      sessionId: json['sessionId'],
+      courseName: json['courseName'],
+      // Máy chủ gửi giờ quốc tế, toLocal() đổi sang giờ của điện thoại
+      sessionStart: DateTime.parse(json['sessionStart']).toLocal(),
+      reason: json['reason'],
+      status: LeaveStatus.values.byName(json['status']), // chữ "pending" -> LeaveStatus.pending
+      createdAt: DateTime.parse(json['createdAt']).toLocal(),
+      reviewedAt: reviewedAt == null ? null : DateTime.parse(reviewedAt).toLocal(),
+      note: json['note'],
+      attachments: [for (final id in json['attachments']) imageUrl(id)],
+    );
+  }
 }

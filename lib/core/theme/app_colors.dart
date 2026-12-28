@@ -2,120 +2,63 @@ import 'package:flutter/material.dart';
 
 import 'app_palettes.dart';
 
-@immutable
+/// Bộ màu đang dùng của app. Trong widget lấy ra bằng `context.colors`.
 class AppColors extends ThemeExtension<AppColors> {
-  const AppColors({
-    required this.bg,
-    required this.card,
-    required this.text,
-    required this.muted,
-    required this.accent,
-    required this.onAccent,
-    required this.line,
-    required this.soft,
-    required this.ink,
-    required this.success,
-    required this.danger,
-    required this.warning,
-  });
+  /// Tạo bộ màu từ bảng màu [p], có chỉnh lại cho nền sáng hoặc tối.
+  AppColors(PaletteColors p, Brightness brightness)
+      : bg = p.bg,
+        card = p.card,
+        text = p.text,
+        muted = p.muted,
+        accent = p.accent,
+        onAccent = p.onAccent,
+        // withValues(alpha: ...) làm màu trong suốt, 0 là trong hẳn, 1 là đặc
+        line = p.text.withValues(alpha: brightness == Brightness.dark ? 0.08 : 0.06),
+        soft = p.accent.withValues(alpha: brightness == Brightness.dark ? 0.16 : 0.12),
+        // Nút đậm trên thẻ màu nhấn: chọn màu nào tối hơn để chữ trắng dễ đọc
+        ink = p.onAccent.computeLuminance() < 0.25 ? p.onAccent : p.text,
+        success = brightness == Brightness.dark ? const Color(0xFF3DD68C) : const Color(0xFF1E9E5A),
+        danger = brightness == Brightness.dark ? const Color(0xFFFF6B6B) : const Color(0xFFD93F3F),
+        warning = brightness == Brightness.dark ? const Color(0xFFF5B544) : const Color(0xFFC9820A);
 
-  factory AppColors.from(PaletteColors p, Brightness brightness) {
-    final dark = brightness == Brightness.dark;
-    final inkIsOnAccent = p.onAccent.computeLuminance() < 0.25;
-    return AppColors(
-      bg: p.bg,
-      card: p.card,
-      text: p.text,
-      muted: p.muted,
-      accent: p.accent,
-      onAccent: p.onAccent,
-      line: p.text.withValues(alpha: dark ? 0.08 : 0.06),
-      soft: p.accent.withValues(alpha: dark ? 0.16 : 0.12),
-      ink: inkIsOnAccent ? p.onAccent : p.text,
-      success: dark ? const Color(0xFF3DD68C) : const Color(0xFF1E9E5A),
-      danger: dark ? const Color(0xFFFF6B6B) : const Color(0xFFD93F3F),
-      warning: dark ? const Color(0xFFF5B544) : const Color(0xFFC9820A),
-    );
-  }
+  static const Color onInk = Color(0xFFFFFFFF); // chữ trên nút đậm
 
-  static const Color onInk = Color(0xFFFFFFFF);
+  final Color bg; // nền màn hình
+  final Color card; // nền thẻ
+  final Color text; // chữ chính
+  final Color muted; // chữ phụ
+  final Color accent; // màu nhấn
+  final Color onAccent; // chữ trên màu nhấn
+  final Color line; // đường kẻ
+  final Color soft; // màu nhấn rất nhạt, làm nền nút phụ
+  final Color ink; // nền nút đậm
+  final Color success; // thành công
+  final Color danger; // lỗi, từ chối
+  final Color warning; // cảnh báo
 
-  final Color bg;
-  final Color card;
-  final Color text;
-  final Color muted;
-  final Color accent;
-  final Color onAccent;
-  final Color line;
-  final Color soft;
-  final Color ink;
-  final Color success;
-  final Color danger;
-  final Color warning;
-
+  /// Hai hàm dưới đây Flutter bắt buộc phải có khi thêm màu riêng vào theme.
+  /// App không sửa từng màu lẻ nên trả về chính nó.
   @override
-  AppColors copyWith({
-    Color? bg,
-    Color? card,
-    Color? text,
-    Color? muted,
-    Color? accent,
-    Color? onAccent,
-    Color? line,
-    Color? soft,
-    Color? ink,
-    Color? success,
-    Color? danger,
-    Color? warning,
-  }) {
-    return AppColors(
-      bg: bg ?? this.bg,
-      card: card ?? this.card,
-      text: text ?? this.text,
-      muted: muted ?? this.muted,
-      accent: accent ?? this.accent,
-      onAccent: onAccent ?? this.onAccent,
-      line: line ?? this.line,
-      soft: soft ?? this.soft,
-      ink: ink ?? this.ink,
-      success: success ?? this.success,
-      danger: danger ?? this.danger,
-      warning: warning ?? this.warning,
-    );
-  }
+  AppColors copyWith() => this;
 
+  /// Khi đổi giao diện sáng - tối: qua nửa thời gian chuyển thì dùng bộ màu mới.
   @override
-  AppColors lerp(ThemeExtension<AppColors>? other, double t) {
-    if (other is! AppColors) return this;
-    return AppColors(
-      bg: Color.lerp(bg, other.bg, t)!,
-      card: Color.lerp(card, other.card, t)!,
-      text: Color.lerp(text, other.text, t)!,
-      muted: Color.lerp(muted, other.muted, t)!,
-      accent: Color.lerp(accent, other.accent, t)!,
-      onAccent: Color.lerp(onAccent, other.onAccent, t)!,
-      line: Color.lerp(line, other.line, t)!,
-      soft: Color.lerp(soft, other.soft, t)!,
-      ink: Color.lerp(ink, other.ink, t)!,
-      success: Color.lerp(success, other.success, t)!,
-      danger: Color.lerp(danger, other.danger, t)!,
-      warning: Color.lerp(warning, other.warning, t)!,
-    );
-  }
+  AppColors lerp(AppColors? other, double t) => other != null && t >= 0.5 ? other : this;
 }
 
 /// Màu cố định cho màn quét (luôn tối) và khung mã QR (luôn nền trắng để dễ quét).
 class ScanColors {
   ScanColors._();
 
-  static const Color bg = Color(0xFF0E1013);
-  static const Color frame = Color(0xFF1A1D23);
-  static const Color text = Color(0xFFF2F4F7);
-  static const Color muted = Color(0xFF9AA1AD);
-  static const Color qrPaper = Color(0xFFFFFFFF);
-  static const Color qrInk = Color(0xFF14161A);
+  static const Color bg = Color(0xFF0E1013); // nền màn hình
+  static const Color frame = Color(0xFF1A1D23); // nền khung
+  static const Color text = Color(0xFFF2F4F7); // chữ chính
+  static const Color muted = Color(0xFF9AA1AD); // chữ phụ
+  static const Color qrPaper = Color(0xFFFFFFFF); // nền mã QR
+  static const Color qrInk = Color(0xFF14161A); // chữ trên nền mã QR
 }
 
+/// Cho phép viết ngắn gọn `context.colors`.
 extension AppColorsContext on BuildContext {
   AppColors get colors => Theme.of(this).extension<AppColors>()!;
 }

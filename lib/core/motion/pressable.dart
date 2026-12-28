@@ -3,42 +3,34 @@ import 'package:flutter/services.dart';
 
 import 'motion.dart';
 
-/// Nhấn xuống thì thu nhỏ nhẹ, kèm rung ngắn. Nếu [onTap] null thì chỉ hiển thị [child].
+/// Làm cho [child] bấm được: nhấn xuống thì thu nhỏ nhẹ, kèm rung ngắn.
+/// Nếu [onTap] là null thì chỉ hiển thị, không bấm được.
 class Pressable extends StatefulWidget {
-  const Pressable({
-    super.key,
-    required this.child,
-    this.onTap,
-    this.scale = 0.96,
-    this.haptic = true,
-  });
+  const Pressable({super.key, required this.child, this.onTap, this.scale = 0.96});
 
   final Widget child;
-  final VoidCallback? onTap;
-  final double scale;
-  final bool haptic;
+  final VoidCallback? onTap; // việc cần làm khi bấm
+  final double scale; // thu nhỏ còn bao nhiêu khi nhấn
 
   @override
   State<Pressable> createState() => _PressableState();
 }
 
 class _PressableState extends State<Pressable> {
-  bool _down = false;
+  bool _down = false; // ngón tay đang nhấn hay không
 
-  void _set(bool v) {
-    if (_down != v && mounted) setState(() => _down = v);
-  }
+  void _setDown(bool value) => setState(() => _down = value);
 
   @override
   Widget build(BuildContext context) {
     if (widget.onTap == null) return widget.child;
     return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => _set(true),
-      onTapUp: (_) => _set(false),
-      onTapCancel: () => _set(false),
+      behavior: HitTestBehavior.opaque, // chạm vào khoảng trống bên trong cũng tính
+      onTapDown: (_) => _setDown(true),
+      onTapUp: (_) => _setDown(false),
+      onTapCancel: () => _setDown(false),
       onTap: () {
-        if (widget.haptic) HapticFeedback.selectionClick();
+        HapticFeedback.selectionClick(); // rung nhẹ
         widget.onTap!();
       },
       child: AnimatedScale(

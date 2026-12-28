@@ -1,65 +1,28 @@
+import 'class_session.dart';
+
+/// Đúng giờ hoặc đi trễ.
 enum AttendanceStatus { present, late }
 
+/// Đến sau giờ bắt đầu quá 15 phút thì tính là đi trễ.
+const lateAfter = Duration(minutes: 15);
+
+/// Một lần điểm danh của một sinh viên trong một buổi học.
 class AttendanceRecord {
   const AttendanceRecord({
-    required this.id,
-    required this.sessionId,
     required this.studentId,
-    required this.studentName,
-    required this.courseCode,
-    required this.courseName,
-    required this.room,
-    required this.sessionStart,
+    required this.session,
     required this.checkedAt,
-    required this.status,
-    required this.manual,
-    required this.lat,
-    required this.lng,
   });
 
-  final String id;
-  final String sessionId;
-  final String studentId;
-  final String studentName;
-  final String courseCode;
-  final String courseName;
-  final String room;
-  final DateTime sessionStart;
-  final DateTime checkedAt;
-  final AttendanceStatus status;
-  final bool manual;
-  final double lat;
-  final double lng;
+  final String studentId; // ai điểm danh
+  final ClassSession session; // buổi học nào
+  final DateTime checkedAt; // lúc mấy giờ
 
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'sessionId': sessionId,
-        'studentId': studentId,
-        'studentName': studentName,
-        'courseCode': courseCode,
-        'courseName': courseName,
-        'room': room,
-        'sessionStart': sessionStart.toIso8601String(),
-        'checkedAt': checkedAt.toIso8601String(),
-        'status': status.name,
-        'manual': manual,
-        'lat': lat,
-        'lng': lng,
-      };
+  /// Tự tính trạng thái từ giờ điểm danh, không cần lưu riêng.
+  AttendanceStatus get status {
+    final deadline = session.start.add(lateAfter); // hạn cuối để được tính đúng giờ
+    return checkedAt.isAfter(deadline) ? AttendanceStatus.late : AttendanceStatus.present;
+  }
 
-  factory AttendanceRecord.fromJson(Map<String, dynamic> j) => AttendanceRecord(
-        id: j['id'] as String,
-        sessionId: j['sessionId'] as String,
-        studentId: j['studentId'] as String,
-        studentName: j['studentName'] as String,
-        courseCode: j['courseCode'] as String,
-        courseName: j['courseName'] as String,
-        room: j['room'] as String,
-        sessionStart: DateTime.parse(j['sessionStart'] as String),
-        checkedAt: DateTime.parse(j['checkedAt'] as String),
-        status: AttendanceStatus.values.byName(j['status'] as String),
-        manual: j['manual'] as bool,
-        lat: (j['lat'] as num).toDouble(),
-        lng: (j['lng'] as num).toDouble(),
-      );
+  bool get isLate => status == AttendanceStatus.late;
 }

@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/motion/pressable.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/nav_scroll_listener.dart';
+import '../../../core/widgets/small_buttons.dart';
 import '../../../core/widgets/toast.dart';
 import '../../../data/models/app_user.dart';
-import '../../../data/repositories/repositories.dart';
+import '../../../data/models/leave_request.dart';
 import '../viewmodel/leave_viewmodel.dart';
 import '../widgets/leave_card.dart';
 import '../widgets/leave_form_sheet.dart';
 
+/// Màn đơn nghỉ: sinh viên xem và tạo đơn, giảng viên duyệt đơn.
 class LeaveScreen extends StatelessWidget {
   const LeaveScreen({super.key, required this.user});
 
@@ -21,7 +22,7 @@ class LeaveScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (ctx) => LeaveViewModel(user: user, leaves: ctx.read<LeaveRepository>()),
+      create: (context) => LeaveViewModel(user, context.read(), context.read()),
       child: const _LeaveView(),
     );
   }
@@ -30,18 +31,32 @@ class LeaveScreen extends StatelessWidget {
 class _LeaveView extends StatelessWidget {
   const _LeaveView();
 
+  /// Giảng viên bấm Duyệt hoặc Từ chối, xong thì hiện thông báo.
+  void _review(BuildContext context, LeaveViewModel vm, LeaveRequest request, bool approved) {
+    runWithToast(context, () async {
+      await vm.review(request, approved: approved);
+      final action = approved ? 'Đã duyệt' : 'Đã từ chối';
+      return '$action đơn của ${request.studentName}';
+    });
+  }
+
+  /// Câu hiện khi danh sách trống.
+  String _emptyTitle(LeaveViewModel vm) {
+    if (vm.isStudent) return 'Chưa có đơn nào';
+    return vm.showPending ? 'Không còn đơn chờ duyệt' : 'Chưa xử lý đơn nào';
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<LeaveViewModel>();
     final c = context.colors;
-    final items = vm.visible;
-
     return SafeArea(
       bottom: false,
       child: NavScrollListener(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 140),
           children: [
+            // Tiêu đề và nút tạo đơn của sinh viên
             Row(
               children: [
                 Expanded(
@@ -51,116 +66,48 @@ class _LeaveView extends StatelessWidget {
                   ),
                 ),
                 if (vm.isStudent)
-                  Pressable(
-                    onTap: () => showLeaveFormSheet(context),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                      decoration: BoxDecoration(
-                        color: c.accent,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.add_rounded, size: 18, color: c.onAccent),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Tạo đơn',
-                            style: AppText.body(14, c.onAccent, weight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  PillButton(label: '+ Tạo đơn', onTap: () => showLeaveFormSheet(context)),
               ],
             ),
             const SizedBox(height: 16),
+
+            // Hai thẻ của giảng viên
             if (!vm.isStudent) ...[
-              _Segmented(
-                leftLabel: 'Chờ duyệt (${vm.pending.length})',
-                rightLabel: 'Đã xử lý',
-                leftSelected: vm.showPending,
-                onChanged: vm.setTab,
+              SegmentedBar(
+                labels: ['Chờ duyệt (${vm.pendingCount})', 'Đã xử lý'],
+                selected: vm.showPending ? 0 : 1,
+                onChanged: (i) => vm.setTab(i == 0),
               ),
               const SizedBox(height: 16),
             ],
+
+            // Danh sách đơn
             if (vm.loading)
-              const SizedBox(height: 120)
-            else if (items.isEmpty)
+              const LoadingView()
+            else if (vm.error != null)
+              EmptyState(
+                icon: Icons.cloud_off_rounded,
+                title: 'Không tải được đơn nghỉ',
+                message: vm.error,
+              )
+            else if (vm.visible.isEmpty)
               EmptyState(
                 icon: Icons.mark_email_read_outlined,
-                title: vm.isStudent
-                    ? 'Chưa có đơn nào'
-                    : (vm.showPending ? 'Không còn đơn chờ duyệt' : 'Chưa xử lý đơn nào'),
+                title: _emptyTitle(vm),
                 message: vm.isStudent ? 'Bấm "Tạo đơn" khi cần xin nghỉ một buổi học.' : null,
               )
             else
-              for (final r in items) ...[
+              for (final request in vm.visible) ...[
                 LeaveCard(
-                  request: r,
-                  showStudent: !vm.isStudent,
-                  onApprove: !vm.isStudent && r.status.name == 'pending'
-                      ? () async {
-                          await vm.review(r, approved: true);
-                          if (context.mounted) showToast(context, 'Đã duyệt đơn của ${r.studentName}');
-                        }
-                      : null,
-                  onReject: !vm.isStudent && r.status.name == 'pending'
-                      ? () async {
-                          await vm.review(r, approved: false);
-                          if (context.mounted) showToast(context, 'Đã từ chối đơn của ${r.studentName}');
-                        }
-                      : null,
+                  request: request,
+                  forLecturer: !vm.isStudent,
+                  onReview: (approved) => _review(context, vm, request, approved),
                 ),
                 const SizedBox(height: 12),
               ],
           ],
         ),
       ),
-    );
-  }
-}
-
-class _Segmented extends StatelessWidget {
-  const _Segmented({
-    required this.leftLabel,
-    required this.rightLabel,
-    required this.leftSelected,
-    required this.onChanged,
-  });
-
-  final String leftLabel;
-  final String rightLabel;
-  final bool leftSelected;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    Widget seg(String label, bool selected, bool value) => Expanded(
-          child: Pressable(
-            onTap: () => onChanged(value),
-            scale: 0.97,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeOut,
-              height: 42,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? c.accent : Colors.transparent,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Text(
-                label,
-                style: AppText.body(14, selected ? c.onAccent : c.muted, weight: FontWeight.w600),
-              ),
-            ),
-          ),
-        );
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(20)),
-      child: Row(children: [seg(leftLabel, leftSelected, true), seg(rightLabel, !leftSelected, false)]),
     );
   }
 }

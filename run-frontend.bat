@@ -1,6 +1,9 @@
 @echo off
+rem Cai app len thiet bi Android va noi app voi API cua may chu dang chay.
+rem Cach dung: run-frontend.bat [ma thiet bi], vi du: run-frontend.bat emulator-5554
 setlocal
 
+rem --- Tim Flutter ---
 set "FLUTTER=C:\flutter\bin\flutter.bat"
 if not exist "%FLUTTER%" (
     where flutter >nul 2>&1
@@ -11,6 +14,7 @@ if not exist "%FLUTTER%" (
     set "FLUTTER=flutter"
 )
 
+rem --- Tim cong cua may chu: file server.port, roi bien PORT, roi thu tu 8080 den 8099 ---
 set "PORT_FILE=%~dp0backend\data\server.port"
 if exist "%PORT_FILE%" (
     for /f "usebackq delims=" %%P in ("%PORT_FILE%") do call :probe %%P
@@ -28,6 +32,7 @@ if not defined BACKEND_PORT (
 )
 echo Tim thay backend tai cong %BACKEND_PORT%.
 
+rem --- Tim adb, cong cu dieu khien thiet bi Android ---
 set "ADB=adb"
 where adb >nul 2>&1
 if errorlevel 1 (
@@ -38,6 +43,7 @@ if not "%ADB%"=="adb" if not exist "%ADB%" (
     exit /b 1
 )
 
+rem --- Chon thiet bi: theo tham so, hoac thiet bi dau tien dang ket noi ---
 set "DEVICE_ID=%~1"
 if not defined DEVICE_ID (
     for /f "skip=1 tokens=1,2" %%A in ('"%ADB%" devices') do (
@@ -50,6 +56,7 @@ if not defined DEVICE_ID (
 )
 echo Thiet bi: %DEVICE_ID%
 
+rem --- Dia chi API: may ao goi may tinh qua 10.0.2.2, may that goi qua cap USB ---
 if /I "%DEVICE_ID:~0,9%"=="emulator-" (
     set "BACKEND_URL=http://10.0.2.2:%BACKEND_PORT%"
 ) else (
@@ -62,10 +69,12 @@ if /I "%DEVICE_ID:~0,9%"=="emulator-" (
 )
 echo API: %BACKEND_URL%
 
+rem --- Chay app, truyen dia chi API vao bien API_BASE_URL (doc trong demo_api.dart) ---
 cd /d "%~dp0"
 call "%FLUTTER%" run -d "%DEVICE_ID%" --dart-define=API_BASE_URL=%BACKEND_URL%
 exit /b %errorlevel%
 
+rem Ham kiem tra mot cong co phai may chu QRClass khong
 :probe
 curl.exe --silent --fail --max-time 2 "http://127.0.0.1:%~1/api/health" | findstr /C:"true" >nul
 if not errorlevel 1 set "BACKEND_PORT=%~1"

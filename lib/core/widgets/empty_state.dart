@@ -3,12 +3,13 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
 
+/// Thông báo hiện khi danh sách trống hoặc không tải được dữ liệu.
 class EmptyState extends StatelessWidget {
   const EmptyState({super.key, required this.icon, required this.title, this.message});
 
   final IconData icon;
   final String title;
-  final String? message;
+  final String? message; // dòng giải thích, có thể bỏ trống
 
   @override
   Widget build(BuildContext context) {
@@ -18,6 +19,7 @@ class EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Biểu tượng trong ô vuông bo góc
           Container(
             width: 56,
             height: 56,
@@ -43,6 +45,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+/// Vòng xoay khi đang tải dữ liệu.
 class LoadingView extends StatelessWidget {
   const LoadingView({super.key});
 
