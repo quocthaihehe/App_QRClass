@@ -87,6 +87,7 @@ Backend chạy mặc định tại `http://0.0.0.0:8080` và tự động tạo 
 
 Biến môi trường tùy chọn cho production:
 - `PORT`: Cổng HTTP (mặc định `8080`)
+- `QRCLASS_ALLOW_RESET`: Đặt `1` để bật nút "Đặt lại dữ liệu mẫu" (mặc định tắt)
 - `QRCLASS_DB_PATH`: Đường dẫn file SQLite
 - `QRCLASS_AUTH_SECRET`, `QRCLASS_QR_SECRET`, `QRCLASS_DEVICE_SECRET`: Khóa bí mật ký token
 

@@ -11,6 +11,7 @@ import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/nav_scroll_listener.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/status_chip.dart';
+import '../../../core/widgets/toast.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/repositories/repositories.dart';
 import '../../auth/viewmodel/auth_viewmodel.dart';
@@ -152,7 +153,7 @@ class _ProfileView extends StatelessWidget {
             const SizedBox(height: 22),
             Center(
               child: Text(
-                'QRClass 1.0 · dữ liệu mẫu trên máy',
+                'QRClass 1.0 · dữ liệu mẫu trên server',
                 style: AppText.body(12, c.muted),
               ),
             ),
@@ -188,7 +189,12 @@ class _ProfileView extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) await auth.resetDemoData();
+    if (ok != true) return;
+    try {
+      await auth.resetDemoData();
+    } on AttendanceException catch (e) {
+      if (context.mounted) showToast(context, e.message);
+    }
   }
 }
 

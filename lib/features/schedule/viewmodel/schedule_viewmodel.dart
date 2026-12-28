@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/utils/format.dart';
 import '../../../data/models/app_user.dart';
+import '../../../data/models/attendance_record.dart';
 import '../../../data/models/class_session.dart';
 import '../../../data/repositories/repositories.dart';
 
@@ -26,6 +27,7 @@ class ScheduleViewModel extends ChangeNotifier {
   DateTime weekStart = mondayOf(DateTime.now());
   List<MapEntry<DateTime, List<ClassSession>>> days = const [];
   Map<String, bool> checkedIn = {};
+  Set<String> lateIds = {};
   Map<String, int> counts = {};
   int rosterSize = 0;
   bool loading = true;
@@ -50,13 +52,14 @@ class ScheduleViewModel extends ChangeNotifier {
     final result = <MapEntry<DateTime, List<ClassSession>>>[];
     final checked = <String, bool>{};
     final cnt = <String, int>{};
+    var late = <String>{};
     var roster = rosterSize;
 
     Set<String> done = <String>{};
     if (user.role == UserRole.student) {
-      done = (await _attendance.forStudent(user.id)).map((e) => e.sessionId).toSet();
-    } else {
-      roster = (await _attendance.roster()).length;
+      final mine = await _attendance.forStudent(user.id);
+      done = mine.map((e) => e.sessionId).toSet();
+      late = mine.where((e) => e.status == AttendanceStatus.late).map((e) => e.sessionId).toSet();
     }
 
     for (var i = 0; i < 7; i++) {
@@ -73,9 +76,15 @@ class ScheduleViewModel extends ChangeNotifier {
       }
     }
 
+    // Sĩ số chỉ có sau khi đã tải danh sách của ít nhất một buổi.
+    if (user.role != UserRole.student && cnt.isNotEmpty) {
+      roster = (await _attendance.roster()).length;
+    }
+
     if (_disposed || start != weekStart) return;
     days = result;
     checkedIn = checked;
+    lateIds = late;
     counts = cnt;
     rosterSize = roster;
     loading = false;

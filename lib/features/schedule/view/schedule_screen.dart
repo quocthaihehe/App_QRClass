@@ -96,7 +96,8 @@ class _ScheduleView extends StatelessWidget {
                     session: s,
                     dim: s.hasEnded(now),
                     chip: isStudent
-                        ? studentChip(s, vm.checkedIn[s.id] ?? false, now)
+                        ? studentChip(s, vm.checkedIn[s.id] ?? false, now,
+                          late: vm.lateIds.contains(s.id))
                         : lecturerChip(s, vm.counts[s.id] ?? 0, vm.rosterSize, now),
                     onTap: () => showSessionDetail(context, s, vm.user),
                   ),

@@ -113,7 +113,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 28),
             Text(
-              'Dữ liệu trong bản này là dữ liệu mẫu, lưu ngay trên máy. Mật khẩu chung của hai tài khoản là ${MockSeed.password}.',
+              'Dữ liệu trong bản này là dữ liệu mẫu, lưu trên server. Mật khẩu chung của hai tài khoản là ${MockSeed.password}.',
               style: AppText.body(13, c.muted, height: 1.45),
             ),
           ],

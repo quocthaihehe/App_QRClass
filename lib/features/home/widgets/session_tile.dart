@@ -9,7 +9,8 @@ import '../../../data/models/class_session.dart';
 
 typedef ChipInfo = ({String label, ChipTone tone});
 
-ChipInfo studentChip(ClassSession s, bool attended, DateTime now) {
+ChipInfo studentChip(ClassSession s, bool attended, DateTime now, {bool late = false}) {
+  if (attended && late) return (label: 'Đi trễ', tone: ChipTone.warning);
   if (attended) return (label: 'Có mặt', tone: ChipTone.success);
   if (s.isOngoing(now)) return (label: 'Chưa điểm danh', tone: ChipTone.warning);
   if (s.hasEnded(now)) return (label: 'Vắng', tone: ChipTone.danger);

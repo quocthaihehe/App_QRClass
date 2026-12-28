@@ -127,6 +127,7 @@ function toLeaveDto(row) {
 
 function createApp(db, options = {}) {
   const nowProvider = options.nowProvider || (() => new Date());
+  const allowReset = options.allowReset ?? process.env.QRCLASS_ALLOW_RESET === '1';
   // Map<sessionId, Set<res>> for SSE live updates
   const sseClients = new Map();
 
@@ -316,6 +317,9 @@ function createApp(db, options = {}) {
 
       // 3. Auth: Reset demo data
       if (req.method === 'POST' && pathname === '/api/auth/reset-demo') {
+        if (!allowReset) {
+          return sendError(res, 403, 'RESET_DISABLED', 'Server đang tắt chức năng đặt lại dữ liệu mẫu.');
+        }
         resetDatabase(db);
         return sendJson(res, 200, { ok: true, message: 'Đã khôi phục dữ liệu demo.' });
       }
@@ -646,6 +650,14 @@ function createApp(db, options = {}) {
         if (!session) {
           return sendError(res, 404, 'SESSION_NOT_FOUND', 'Không tìm thấy buổi học.');
         }
+        if (session.lecturer_id !== user.id) {
+          return sendError(
+            res,
+            403,
+            'FORBIDDEN_LECTURER',
+            'Bạn không phải giảng viên phụ trách buổi học này.'
+          );
+        }
         const roster = db
           .prepare(
             `SELECT u.id, u.name, u.email, u.code, u.role, u.department
@@ -683,6 +695,21 @@ function createApp(db, options = {}) {
       const streamMatch = pathname.match(/^\/api\/attendance\/sessions\/([^/]+)\/stream$/);
       if (req.method === 'GET' && streamMatch) {
         const sessionId = decodeURIComponent(streamMatch[1]);
+        const session = db.prepare('SELECT * FROM class_sessions WHERE id = ?').get(sessionId);
+        if (!session) {
+          return sendError(res, 404, 'SESSION_NOT_FOUND', 'Không tìm thấy buổi học.');
+        }
+        if (user.role !== 'lecturer') {
+          return sendError(res, 403, 'FORBIDDEN', 'Chỉ giảng viên mới được theo dõi buổi học.');
+        }
+        if (session.lecturer_id !== user.id) {
+          return sendError(
+            res,
+            403,
+            'FORBIDDEN_LECTURER',
+            'Bạn không phải giảng viên phụ trách buổi học này.'
+          );
+        }
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache',
@@ -715,6 +742,14 @@ function createApp(db, options = {}) {
         const session = db.prepare('SELECT * FROM class_sessions WHERE id = ?').get(sessionId);
         if (!session) {
           return sendError(res, 404, 'SESSION_NOT_FOUND', 'Không tìm thấy buổi học.');
+        }
+        if (session.lecturer_id !== user.id) {
+          return sendError(
+            res,
+            403,
+            'FORBIDDEN_LECTURER',
+            'Bạn không phải giảng viên phụ trách buổi học này.'
+          );
         }
         const student = db
           .prepare("SELECT * FROM users WHERE id = ? AND role = 'student'")
@@ -851,10 +886,11 @@ function createApp(db, options = {}) {
         // Check device not shared by another student in the same session
         const deviceUsed = db
           .prepare(
-            `SELECT student_id FROM attendance_records
-             WHERE session_id = ? AND device_id = ? AND student_id != ?`
+            `SELECT ar.student_id FROM attendance_records ar
+             INNER JOIN devices d ON d.id = ar.device_id
+             WHERE ar.session_id = ? AND d.device_fingerprint = ? AND ar.student_id != ?`
           )
-          .get(session.id, verifiedDeviceId, user.id);
+          .get(session.id, deviceRow.device_fingerprint, user.id);
         if (deviceUsed) {
           return sendError(
             res,
@@ -1025,6 +1061,14 @@ function createApp(db, options = {}) {
         const leave = db.prepare('SELECT * FROM leave_requests WHERE id = ?').get(leaveId);
         if (!leave) {
           return sendError(res, 404, 'LEAVE_NOT_FOUND', 'Không tìm thấy đơn xin nghỉ.');
+        }
+        if (leave.lecturer_id !== user.id) {
+          return sendError(
+            res,
+            403,
+            'FORBIDDEN_LECTURER',
+            'Bạn không phải giảng viên phụ trách buổi học này.'
+          );
         }
         db.prepare(
           `UPDATE leave_requests SET status = ?, reviewed_at = ?, note = ? WHERE id = ?`

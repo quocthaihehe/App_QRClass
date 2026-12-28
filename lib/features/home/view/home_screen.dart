@@ -58,7 +58,7 @@ class _HomeView extends StatelessWidget {
       if (isStudent) {
         final done = vm.checkedIn[on.id] ?? false;
         buttonLabel = done ? 'Đã điểm danh, xem lại' : 'Quét mã của lớp';
-        subLabel = done ? 'Bạn đã có mặt' : null;
+        subLabel = done ? (vm.lateIds.contains(on.id) ? 'Bạn đi trễ' : 'Bạn đã có mặt') : null;
       } else {
         buttonLabel = 'Mở mã QR của lớp';
         subLabel = '${vm.counts[on.id] ?? 0}/${vm.rosterSize} có mặt';
@@ -128,7 +128,8 @@ class _HomeView extends StatelessWidget {
                   session: s,
                   dim: s.hasEnded(now),
                   chip: isStudent
-                      ? studentChip(s, vm.checkedIn[s.id] ?? false, now)
+                      ? studentChip(s, vm.checkedIn[s.id] ?? false, now,
+                          late: vm.lateIds.contains(s.id))
                       : lecturerChip(s, vm.counts[s.id] ?? 0, vm.rosterSize, now),
                   onTap: () => showSessionDetail(context, s, user),
                 ),

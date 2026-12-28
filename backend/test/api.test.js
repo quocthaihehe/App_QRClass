@@ -201,6 +201,67 @@ describe('QRClass Backend API & Security', () => {
     assert.equal(badDevice.data.code, 'INVALID_DEVICE');
   });
 
+  it('One physical device cannot check in two students in the same session', async () => {
+    const gv = await loginAs('gv@qrclass.app', 'fp-gv');
+    const first = await loginAs('sv@qrclass.app', 'fp-shared');
+    const second = await loginAs('sv2@qrclass.app', 'fp-shared');
+    const sessionId = (await api('/api/sessions', { token: gv.token })).data.sessions[0].id;
+    const openRes = await api(`/api/attendance/sessions/${sessionId}/open`, {
+      method: 'POST',
+      token: gv.token,
+    });
+    const scan = (sv) =>
+      api('/api/attendance/scan', {
+        method: 'POST',
+        token: sv.token,
+        deviceToken: sv.deviceToken,
+        body: { token: openRes.data.qr.token },
+      });
+
+    assert.equal((await scan(first)).status, 201);
+    const blocked = await scan(second);
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.data.code, 'INVALID_DEVICE');
+  });
+
+  it('Another lecturer cannot view, edit or review a class they do not teach', async () => {
+    const gv = await loginAs('gv@qrclass.app', 'fp-gv');
+    const other = await loginAs('gv2@qrclass.app', 'fp-gv2');
+    const sessionId = (await api('/api/sessions', { token: gv.token })).data.sessions[0].id;
+    const base = `/api/attendance/sessions/${sessionId}`;
+    const leave = db.prepare("SELECT id FROM leave_requests WHERE lecturer_id = 'gv1'").get();
+
+    const results = [
+      await api(`${base}/attendees`, { token: other.token }),
+      await api(`${base}/stream`, { token: other.token }),
+      await api(`${base}/manual`, {
+        method: 'POST',
+        token: other.token,
+        body: { studentId: 'sv3', present: true },
+      }),
+    ];
+    if (leave) {
+      results.push(
+        await api(`/api/leaves/${leave.id}/review`, {
+          method: 'POST',
+          token: other.token,
+          body: { approved: true },
+        })
+      );
+    }
+    for (const r of results) {
+      assert.equal(r.status, 403);
+      assert.equal(r.data.code, 'FORBIDDEN_LECTURER');
+    }
+    assert.equal((await api(`${base}/attendees`, { token: gv.token })).status, 200);
+  });
+
+  it('Demo reset is disabled unless explicitly enabled', async () => {
+    const res = await api('/api/auth/reset-demo', { method: 'POST' });
+    assert.equal(res.status, 403);
+    assert.equal(res.data.code, 'RESET_DISABLED');
+  });
+
   it('Concurrent check-in requests from same student only record once', async () => {
     const gv = await loginAs('gv@qrclass.app', 'fp-gv');
     const sv = await loginAs('sv@qrclass.app', 'fp-sv');

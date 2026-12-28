@@ -59,7 +59,7 @@ class _ScanViewState extends State<_ScanView> {
   }
 
   Future<void> _openManualInput(BuildContext context, ScanViewModel vm) async {
-    final ctrl = TextEditingController();
+    var input = '';
     final submitted = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -71,7 +71,7 @@ class _ScanViewState extends State<_ScanView> {
           style: AppText.display(20, ScanColors.text),
         ),
         content: TextField(
-          controller: ctrl,
+          onChanged: (v) => input = v,
           style: AppText.mono(13, ScanColors.text),
           decoration: InputDecoration(
             hintText: 'Dán chuỗi QRC1|...',
@@ -90,7 +90,7 @@ class _ScanViewState extends State<_ScanView> {
             child: Text('Hủy', style: AppText.body(14, ScanColors.muted)),
           ),
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            onPressed: () => Navigator.of(ctx).pop(input),
             child: Text(
               'Gửi điểm danh',
               style: AppText.body(14, context.colors.accent, weight: FontWeight.w700),
@@ -99,7 +99,6 @@ class _ScanViewState extends State<_ScanView> {
         ],
       ),
     );
-    ctrl.dispose();
     if (submitted != null && submitted.trim().isNotEmpty) {
       await vm.submitToken(submitted);
     }
