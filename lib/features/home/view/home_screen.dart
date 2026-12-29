@@ -11,6 +11,7 @@ import '../../../core/widgets/nav_scroll_listener.dart';
 import '../../../core/widgets/qr_logo.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/small_buttons.dart';
+import '../../../core/widgets/tab_back.dart';
 import '../../../data/models/app_user.dart';
 import '../../../data/models/class_session.dart';
 import '../../schedule/viewmodel/session_status.dart';
@@ -64,9 +65,13 @@ class _HomeView extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 140),
           children: [
-            // Logo và nút chuông thông báo
+            // Nút quay lại (chỉ khi vừa từ thẻ khác sang), logo và nút chuông thông báo
             Row(
               children: [
+                if (TabBack.of(context) != null) ...[
+                  const BackCircleButton(),
+                  const SizedBox(width: 12),
+                ],
                 const QrLogo(),
                 const Spacer(),
                 RoundButton(

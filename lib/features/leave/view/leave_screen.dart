@@ -56,6 +56,8 @@ class _LeaveView extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 140),
           children: [
+            const BackCircleButton(),
+            const SizedBox(height: 18),
             // Tiêu đề và nút tạo đơn của sinh viên
             Row(
               children: [

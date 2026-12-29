@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../motion/pressable.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import 'tab_back.dart';
 
 /// Nút tròn chỉ có biểu tượng.
 class RoundButton extends StatelessWidget {
@@ -44,14 +45,22 @@ class BackCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final previousTab = TabBack.of(context); // hàm về thẻ trước, null nếu không có
     return Align(
       alignment: Alignment.centerLeft,
       child: RoundButton(
         icon: Icons.arrow_back_rounded,
         background: dark ? ScanColors.frame : null,
         color: dark ? ScanColors.text : null,
-        // Có màn hình trước đó thì quay lại, không có thì về Trang chủ
-        onTap: () => context.canPop() ? context.pop() : context.go('/home'),
+        onTap: () {
+          if (context.canPop()) {
+            context.pop(); // màn hình phụ: đóng lại
+          } else if (previousTab != null) {
+            previousTab(); // thẻ chính: về thẻ vừa xem trước đó
+          } else {
+            context.go('/home'); // không có gì trước đó: về Trang chủ
+          }
+        },
       ),
     );
   }

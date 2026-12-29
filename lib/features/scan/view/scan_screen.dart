@@ -11,6 +11,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/qr_morph_grid.dart';
+import '../../../core/widgets/small_buttons.dart';
 import '../../../core/widgets/status_chip.dart';
 import '../../../data/models/app_user.dart';
 import '../../face/data/face_capture.dart';
@@ -94,6 +95,8 @@ class _ScanView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const BackCircleButton(dark: true),
+                const SizedBox(height: 18),
                 // Tiêu đề và tên buổi học đang diễn ra
                 Text('Điểm danh', style: AppText.display(32, ScanColors.text, spacing: -0.02)),
                 const SizedBox(height: 4),

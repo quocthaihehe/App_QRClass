@@ -46,6 +46,8 @@ class _ScheduleView extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 140),
           children: [
+            const BackCircleButton(),
+            const SizedBox(height: 18),
             Text('Lịch học', style: AppText.display(32, c.text, spacing: -0.02)),
             const SizedBox(height: 14),
 
