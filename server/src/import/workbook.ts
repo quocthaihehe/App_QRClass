@@ -1,6 +1,6 @@
 import readWorkbook from 'read-excel-file/node';
 
-/** Đọc file Excel nhập lớp thành dữ liệu đã kiểm tra. Không đụng tới cơ sở dữ liệu. */
+/** Đọc file Excel nhập lớp thành dữ liệu đã kiểm tra. Không đụng tới cơ sở dữ liệu */
 
 export interface PersonRow {
   role: 'student' | 'lecturer';
@@ -13,7 +13,7 @@ export interface PersonRow {
 }
 
 export interface SlotRow {
-  /** 1 = thứ Hai ... 7 = Chủ nhật. */
+  /** 1 = thứ Hai ... 7 = Chủ nhật */
   weekday: number;
   start: number;
   minutes: number;
@@ -33,9 +33,9 @@ export interface CourseRow {
 export interface ImportData {
   people: PersonRow[];
   courses: CourseRow[];
-  /** Mã môn -> mã số sinh viên. Chỉ có các môn xuất hiện ở trang sinh viên. */
+  /** Mã môn -> mã số sinh viên. Chỉ có các môn xuất hiện ở trang sinh viên */
   enrollments: Map<string, Set<string>>;
-  /** Nơi nhắc tới mã môn lần đầu, để báo lỗi. */
+  /** Nơi nhắc tới mã môn lần đầu, để báo lỗi */
   enrolledAt: Map<string, string>;
   errors: string[];
 }
@@ -45,7 +45,7 @@ type Field =
   | 'code' | 'name' | 'surname' | 'given' | 'email' | 'department' | 'password' | 'courses'
   | 'course' | 'courseName' | 'lecturer' | 'weekday' | 'start' | 'end' | 'room' | 'from' | 'to';
 
-/** Bỏ dấu, chữ hoa, khoảng trắng và ký hiệu: "Họ & Tên" -> "hoten". */
+/** Bỏ dấu, chữ hoa, khoảng trắng và ký hiệu: "Họ & Tên" -> "hoten" */
 const plain = (v: unknown): string =>
   String(v ?? '')
     .normalize('NFD')
@@ -89,7 +89,7 @@ interface Row {
   text: (f: Field) => string;
 }
 
-/** Tìm dòng tiêu đề trong 15 dòng đầu, vì file của trường thường có vài dòng tên trường, tên lớp ở trên. */
+/** Tìm dòng tiêu đề trong 15 dòng đầu, vì file của trường thường có vài dòng tên trường, tên lớp ở trên */
 function readRows(
   sheet: string,
   data: Cell[][],
@@ -131,7 +131,7 @@ const WEEKDAYS: Record<string, number> = {
 };
 const readWeekday = (v: Cell): number | null => WEEKDAYS[plain(v).replace(/^(thu|t)(?=.)/, '')] ?? null;
 
-/** "7:00", "7h30", "07h", ô giờ của Excel, hoặc phần lẻ của ngày. Trả số phút từ 0 giờ. */
+/** "7:00", "7h30", "07h", ô giờ của Excel, hoặc phần lẻ của ngày. Trả số phút từ 0 giờ */
 function readTime(v: Cell): number | null {
   if (v instanceof Date) return v.getUTCHours() * 60 + v.getUTCMinutes();
   if (typeof v === 'number') return v > 0 && v < 1 ? Math.round(v * 1440) : null;
@@ -141,7 +141,7 @@ function readTime(v: Cell): number | null {
   return h < 24 && min < 60 ? h * 60 + min : null;
 }
 
-/** Ô ngày của Excel hoặc chữ dạng ngày/tháng/năm. Trả yyyy-MM-dd, undefined nếu sai. */
+/** Ô ngày của Excel hoặc chữ dạng ngày/tháng/năm. Trả yyyy-MM-dd, undefined nếu sai */
 function readDay(v: Cell): string | null | undefined {
   if (v === null || v === undefined || String(v).trim() === '') return null;
   if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -192,7 +192,7 @@ export async function readImportFile(path: string): Promise<ImportData> {
     };
     const same = byKey.get(`${role}:${code}`);
     if (same) {
-      // Một sinh viên học nhiều môn có thể nằm ở nhiều dòng, miễn là cùng một người.
+      // Một sinh viên học nhiều môn có thể nằm ở nhiều dòng, miễn là cùng một người
       if (name && plain(name) !== plain(same.name)) {
         errors.push(`${row.where}: mã số ${code} đã dùng cho "${same.name}" ở ${same.where}.`);
       }
@@ -266,7 +266,7 @@ export async function readImportFile(path: string): Promise<ImportData> {
   if (students) {
     const need: Field[][] = [['code'], ['name', 'given'], ['courses']];
     for (const row of readRows(students.sheet, students.data, PERSON_FIELDS, need, errors)) {
-      // Dòng điền sẵn mã môn, khoa cho tiện mà chưa có sinh viên thì bỏ qua.
+      // Dòng điền sẵn mã môn, khoa cho tiện mà chưa có sinh viên thì bỏ qua
       if (!row.text('code') && !row.text('name') && !row.text('given')) continue;
       const person = addPerson('student', row);
       if (!person) continue;

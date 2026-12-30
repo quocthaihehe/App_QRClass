@@ -201,7 +201,7 @@ export class AttendanceController {
     return this.attendance.rosterOf(id, user);
   }
 
-  /** ids: các mã buổi cách nhau bằng dấu phẩy. */
+  /** ids: các mã buổi cách nhau bằng dấu phẩy */
   @Roles('lecturer')
   @Get('attendance/counts')
   counts(@CurrentUser() user: UserRow, @Query('ids') ids?: string) {
@@ -216,7 +216,7 @@ export class AttendanceController {
     return this.attendance.roster(user);
   }
 
-  /** Bước 1: gửi mã vừa quét. Mã đúng thì được giữ chỗ trong ít giây để xác thực khuôn mặt. */
+  /** Bước 1: gửi mã vừa quét. Mã đúng thì được giữ chỗ trong ít giây để xác thực khuôn mặt */
   @Roles('student')
   @Post('checkins/scan')
   @HttpCode(200)
@@ -224,7 +224,7 @@ export class AttendanceController {
     return this.attendance.scan(user, deviceId, requireString(body, 'token', 200));
   }
 
-  /** Bước 2: gửi khuôn mặt. Khớp thì mới ghi nhận điểm danh. */
+  /** Bước 2: gửi khuôn mặt. Khớp thì mới ghi nhận điểm danh */
   @Roles('student')
   @Post('checkins')
   @HttpCode(201)
@@ -288,7 +288,7 @@ export class FaceController {
 export class LeaveController {
   constructor(private readonly leaves: LeaveService) {}
 
-  /** Sinh viên thấy đơn của mình, giảng viên thấy đơn của các môn mình dạy. */
+  /** Sinh viên thấy đơn của mình, giảng viên thấy đơn của các môn mình dạy */
   @Get('leaves')
   list(@CurrentUser() user: UserRow) {
     return this.leaves.listFor(user);
@@ -350,14 +350,14 @@ export class SurpriseController {
     return this.surprise.trigger(user, id);
   }
 
-  /** Các lượt gần đây của buổi này, mới nhất trước. */
+  /** Các lượt gần đây của buổi này, mới nhất trước */
   @Roles('lecturer')
   @Get('sessions/:id/surprise')
   ofSession(@CurrentUser() user: UserRow, @Param('id') id: string) {
     return this.surprise.ofSession(user, id);
   }
 
-  /** Sinh viên: lượt đang chờ mình xác thực. Giảng viên: các lượt mình đã gửi gần đây. */
+  /** Sinh viên: lượt đang chờ mình xác thực. Giảng viên: các lượt mình đã gửi gần đây */
   @Get('surprise')
   mine(@CurrentUser() user: UserRow) {
     return user.role === 'student'

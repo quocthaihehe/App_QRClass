@@ -16,7 +16,7 @@ describe('DbService (SQLite)', () => {
     const failed = db.tx(async (c) => {
       await c.query('INSERT INTO t VALUES ($1)', ['trong']);
       await pause(20);
-      // Gọi qua db trong lúc đang ở giao dịch: chạy chung giao dịch, không tự khóa chính mình.
+      // Gọi qua db trong lúc đang ở giao dịch: chạy chung giao dịch, không tự khóa chính mình
       await db.query('INSERT INTO t VALUES ($1)', ['trong-2']);
       throw new Error('hủy');
     });

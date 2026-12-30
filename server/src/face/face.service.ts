@@ -8,7 +8,7 @@ import { APP_CONFIG, AppConfig } from '../config';
 import { DbService } from '../db/db.service';
 import { RealtimeService } from '../realtime/realtime.service';
 
-/** Model tạo vector trên điện thoại. Đổi model thì vector cũ không so được nữa. */
+/** Model tạo vector trên điện thoại. Đổi model thì vector cũ không so được nữa */
 export const FACE_MODEL = 'intel0095';
 export const FACE_SIZE = 256;
 
@@ -26,7 +26,7 @@ interface FaceChangeRow {
   created_at: Date;
 }
 
-/** Đọc vector 256 số từ request và chuẩn hóa về độ dài 1. */
+/** Đọc vector 256 số từ request và chuẩn hóa về độ dài 1 */
 export function parseFace(body: unknown): Float32Array {
   const raw = (body as Record<string, unknown> | undefined)?.face;
   if (!Array.isArray(raw) || raw.length !== FACE_SIZE) {
@@ -46,7 +46,7 @@ export function parseFace(body: unknown): Float32Array {
   return Float32Array.from(raw as number[], (v) => v / norm);
 }
 
-/** Độ giống nhau của hai vector đã chuẩn hóa, từ -1 đến 1. */
+/** Độ giống nhau của hai vector đã chuẩn hóa, từ -1 đến 1 */
 export function similarity(a: Float32Array, b: Float32Array): number {
   let dot = 0;
   for (let i = 0; i < a.length; i++) dot += a[i] * b[i];
@@ -57,7 +57,7 @@ export function similarity(a: Float32Array, b: Float32Array): number {
  * Khuôn mặt của sinh viên. Điện thoại chỉ gửi vector đặc trưng, server lưu bản mã hóa và so khớp.
  * Đăng ký lần đầu có hiệu lực ngay, các lần sau phải được giảng viên duyệt.
  * Lần đầu mà giống khuôn mặt của tài khoản khác thì cũng phải duyệt: nếu không, một người
- * có thể đăng ký mặt mình lên máy của bạn rồi điểm danh hộ.
+ * có thể đăng ký mặt mình lên máy của bạn rồi điểm danh hộ
  */
 @Injectable()
 export class FaceService {
@@ -67,7 +67,7 @@ export class FaceService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  /** Mã người dùng được buộc vào bản mã, nên chép dữ liệu sang tài khoản khác sẽ không giải mã được. */
+  /** Mã người dùng được buộc vào bản mã, nên chép dữ liệu sang tài khoản khác sẽ không giải mã được */
   private encrypt(userId: string, face: Float32Array): Buffer {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.config.faceKey, iv);
@@ -110,14 +110,14 @@ export class FaceService {
     try {
       saved = this.decrypt(userId, row.embedding);
     } catch {
-      // FACE_KEY đã đổi: dữ liệu cũ không đọc được nữa, phải đăng ký lại.
+      // FACE_KEY đã đổi: dữ liệu cũ không đọc được nữa, phải đăng ký lại
       await this.db.query('DELETE FROM faces WHERE user_id = $1', [userId]);
       throw new AppError(ErrorCode.FACE_NOT_REGISTERED);
     }
     return similarity(saved, face) >= this.config.faceThreshold;
   }
 
-  /** Tài khoản khác có khuôn mặt giống đến mức xác thực thay nhau được. */
+  /** Tài khoản khác có khuôn mặt giống đến mức xác thực thay nhau được */
   private async lookAlike(userId: string, face: Float32Array): Promise<string | null> {
     const rows = await this.db.query<{ user_id: string; embedding: Uint8Array }>(
       'SELECT user_id, embedding FROM faces WHERE user_id <> $1 AND model = $2',
@@ -130,13 +130,13 @@ export class FaceService {
         const s = similarity(this.decrypt(r.user_id, r.embedding), face);
         if (s >= score) [best, score] = [r.user_id, s];
       } catch {
-        // Dữ liệu mã hóa bằng khóa cũ: chủ tài khoản sẽ phải đăng ký lại, bỏ qua ở đây.
+        // Dữ liệu mã hóa bằng khóa cũ: chủ tài khoản sẽ phải đăng ký lại, bỏ qua ở đây
       }
     }
     return best;
   }
 
-  /** Chỉ điện thoại đã gắn với tài khoản mới đăng ký được. */
+  /** Chỉ điện thoại đã gắn với tài khoản mới đăng ký được */
   async register(user: UserRow, deviceId: string | null, face: Float32Array) {
     if (!deviceId) throw new AppError(ErrorCode.DEVICE_REQUIRED);
     if (user.device_id !== deviceId) throw new AppError(ErrorCode.DEVICE_MISMATCH);
@@ -177,7 +177,7 @@ export class FaceService {
     return this.status(user.id);
   }
 
-  /** Yêu cầu đổi khuôn mặt của sinh viên học các môn do giảng viên này dạy. */
+  /** Yêu cầu đổi khuôn mặt của sinh viên học các môn do giảng viên này dạy */
   async pendingFor(lecturerId: string) {
     const rows = await this.db.query<
       FaceChangeRow & { student_name: string; student_code: string; twin: string | null }
@@ -198,7 +198,7 @@ export class FaceService {
       studentId: r.user_id,
       studentName: r.student_name,
       studentCode: r.student_code,
-      /** Tài khoản đã có khuôn mặt giống như vậy, null nếu không có. */
+      /** Tài khoản đã có khuôn mặt giống như vậy, null nếu không có */
       duplicateOf: r.twin,
       createdAt: r.created_at.toISOString(),
     }));
@@ -224,7 +224,7 @@ export class FaceService {
           [req.user_id, req.embedding, req.model],
         );
       }
-      // Xử lý xong thì không giữ lại dữ liệu khuôn mặt trong yêu cầu.
+      // Xử lý xong thì không giữ lại dữ liệu khuôn mặt trong yêu cầu
       const status = approve ? 'approved' : 'rejected';
       await c.query(
         `UPDATE face_change_requests

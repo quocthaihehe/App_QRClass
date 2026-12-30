@@ -20,7 +20,7 @@ interface PairingRow {
   expires_at: Date;
 }
 
-/** Tiền tố nội dung QR ghép, để app giảng viên phân biệt với QR điểm danh. */
+/** Tiền tố nội dung QR ghép, để app giảng viên phân biệt với QR điểm danh */
 export const PAIR_PREFIX = 'QRCP';
 
 async function svg(text: string): Promise<string> {
@@ -29,12 +29,12 @@ async function svg(text: string): Promise<string> {
 
 /**
  * Trang chiếu trên laptop: tạo mã ghép, chờ giảng viên quét bằng app,
- * sau đó server tự đẩy mã QR mới mỗi chu kỳ và số người đã điểm danh.
+ * sau đó server tự đẩy mã QR mới mỗi chu kỳ và số người đã điểm danh
  */
 @Injectable()
 export class DisplayService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
-  /** Chu kỳ QR gần nhất đã đẩy cho mỗi trang chiếu. */
+  /** Chu kỳ QR gần nhất đã đẩy cho mỗi trang chiếu */
   private readonly lastSlot = new Map<string, number>();
 
   constructor(
@@ -74,7 +74,7 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (!code) throw new AppError(ErrorCode.SERVER_ERROR, 'Không tạo được mã ghép, thử lại.');
-    // Trang chiếu tạo mã mới mỗi lần mở, nên dọn các mã từ 2 ngày trước.
+    // Trang chiếu tạo mã mới mỗi lần mở, nên dọn các mã từ 2 ngày trước
     await this.db.query('DELETE FROM display_pairings WHERE created_at < $1', [
       new Date(now - 2 * 86_400_000),
     ]);
@@ -94,7 +94,7 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** Giảng viên nhập hoặc quét mã ghép để gắn trang chiếu vào buổi học của mình. */
+  /** Giảng viên nhập hoặc quét mã ghép để gắn trang chiếu vào buổi học của mình */
   async pair(sessionId: string, code: string, user: UserRow) {
     const s = await this.attendance.sessionForLecturer(sessionId, user);
     const clean = code.startsWith(`${PAIR_PREFIX}|`) ? code.slice(PAIR_PREFIX.length + 1) : code;
@@ -121,7 +121,7 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
     if (!row.session_id && row.expires_at <= new Date()) return false;
     this.lastSlot.delete(displayId);
     if (row.session_id) {
-      // Gửi sau khi RealtimeService đã ghi nhận socket này là trang chiếu.
+      // Gửi sau khi RealtimeService đã ghi nhận socket này là trang chiếu
       setImmediate(() => void this.pushInfo(displayId, row.session_id!));
     } else {
       this.realtime.send(socket, 'display.waiting', { code: row.code });
@@ -184,7 +184,7 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Mỗi giây: trang chiếu nào sang chu kỳ mới thì đẩy mã mới. */
+  /** Mỗi giây: trang chiếu nào sang chu kỳ mới thì đẩy mã mới */
   private async tick(): Promise<void> {
     try {
       const slot = this.qr.slotOf(new Date());
@@ -192,7 +192,7 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
         if (this.lastSlot.get(d.id) === slot) continue;
         const state = await this.attendance.state(d.session_id!);
         if (!state.isOpen) {
-          // Hết giờ học mà giảng viên quên đóng: trang chiếu cũng phải ngừng hiện mã.
+          // Hết giờ học mà giảng viên quên đóng: trang chiếu cũng phải ngừng hiện mã
           if (this.lastSlot.delete(d.id)) {
             this.realtime.publishDisplay(d.id, 'display.closed', { sessionId: d.session_id });
           }
@@ -201,7 +201,7 @@ export class DisplayService implements OnModuleInit, OnModuleDestroy {
         await this.pushQr(d.id, d.session_id!);
       }
     } catch {
-      // Lỗi tạm thời (mất kết nối cơ sở dữ liệu...) thì bỏ qua, giây sau thử lại.
+      // Lỗi tạm thời (mất kết nối cơ sở dữ liệu...) thì bỏ qua, giây sau thử lại
     }
   }
 }

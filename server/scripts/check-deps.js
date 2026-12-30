@@ -1,4 +1,4 @@
-// Trả mã 1 nếu có thư viện trong package.json chưa được cài, để file .bat biết mà cài thêm.
+// Trả mã 1 nếu có thư viện trong package.json chưa được cài, để file .bat biết mà cài thêm
 const { existsSync } = require('node:fs');
 const { join } = require('node:path');
 

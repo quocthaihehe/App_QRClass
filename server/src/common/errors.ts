@@ -5,11 +5,13 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+
+import { DbService } from '../db/db.service';
 
 /**
  * Bảng mã lỗi dùng chung giữa server và app (docs/api/error-codes.md).
- * App dựa vào `code` để chọn câu báo, không dựa vào `message`.
+ * App dựa vào `code` để chọn câu báo, không dựa vào `message`
  */
 export const ErrorCode = {
   VALIDATION_FAILED: 'VALIDATION_FAILED',
@@ -109,9 +111,11 @@ function isClientError(e: unknown): e is { status: number } {
   return typeof status === 'number' && status >= 400 && status < 500;
 }
 
-/** Mọi lỗi trả về cùng một dạng: { "error": { "code", "message" } }. */
+/** Mọi lỗi trả về cùng khung với lúc thành công, chỉ khác status = false */
 @Catch()
 export class AppErrorFilter implements ExceptionFilter {
+  constructor(private readonly db: DbService) {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const res = host.switchToHttp().getResponse<Response>();
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
@@ -138,22 +142,40 @@ export class AppErrorFilter implements ExceptionFilter {
         message = defaults.VALIDATION_FAILED[1];
       }
     } else if (isClientError(exception)) {
-      // Lỗi khi đọc nội dung gửi lên: JSON hỏng hoặc quá lớn.
+      // Lỗi khi đọc nội dung gửi lên: JSON hỏng hoặc quá lớn
       status = exception.status;
       code = ErrorCode.VALIDATION_FAILED;
       message =
         status === HttpStatus.PAYLOAD_TOO_LARGE
           ? 'Dữ liệu gửi lên quá lớn.'
           : defaults.VALIDATION_FAILED[1];
-    } else {
-      // eslint-disable-next-line no-console
-      console.error(exception);
     }
-    res.status(status).json({ error: { code, message } });
+
+    if (status >= 500) {
+      void this.saveLog(exception, host.switchToHttp().getRequest<Request>());
+    }
+    res.status(status).json({ status: false, message, code, data: null });
+  }
+
+  /** Ghi lỗi vào bảng error_logs, không ghi nội dung gửi lên vì có mật khẩu và khuôn mặt */
+  private async saveLog(exception: unknown, req: Request & { user?: { id: string } }): Promise<void> {
+    console.error(exception);
+    const message = exception instanceof Error ? exception.message : String(exception);
+    const detail = exception instanceof Error ? exception.stack : null;
+    const userId = req.user ? req.user.id : null;
+    try {
+      await this.db.query(
+        `INSERT INTO error_logs (created_at, method, path, user_id, message, detail)
+         VALUES (now(), $1, $2, $3, $4, $5)`,
+        [req.method, req.path, userId, message, detail],
+      );
+    } catch (e) {
+      console.error('Không ghi được log lỗi:', e);
+    }
   }
 }
 
-/** Kiểm tra dữ liệu đầu vào đơn giản, ném VALIDATION_FAILED kèm tên trường. */
+/** Kiểm tra dữ liệu đầu vào đơn giản, ném VALIDATION_FAILED kèm tên trường */
 export function requireString(body: unknown, field: string, maxLength = 256): string {
   const v = (body as Record<string, unknown> | undefined)?.[field];
   if (typeof v !== 'string' || v.trim() === '' || v.length > maxLength) {

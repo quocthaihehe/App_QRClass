@@ -9,7 +9,7 @@ export interface QrTicket {
   slot: number;
   slotSeconds: number;
   expiresAt: string;
-  /** Mã còn dùng được bao lâu. App đếm theo số này nên giờ điện thoại lệch cũng không sao. */
+  /** Mã còn dùng được bao lâu. App đếm theo số này nên giờ điện thoại lệch cũng không sao */
   validForMs: number;
 }
 
@@ -24,7 +24,7 @@ const PREFIX = 'QRC2';
 /**
  * Mã QR điểm danh: QRC2|sessionId|slot|chữ ký.
  * slot = số giây epoch / độ dài chu kỳ. Chữ ký là HMAC-SHA256 bằng khóa riêng của buổi học,
- * khóa này chỉ nằm trong cơ sở dữ liệu, không bao giờ gửi xuống app.
+ * khóa này chỉ nằm trong cơ sở dữ liệu, không bao giờ gửi xuống app
  */
 @Injectable()
 export class QrService {
@@ -73,7 +73,7 @@ export class QrService {
     return expected.length === got.length && timingSafeEqual(expected, got);
   }
 
-  /** Mã của chu kỳ hiện tại, hoặc chu kỳ ngay trước nếu vẫn trong vài giây ân hạn. */
+  /** Mã của chu kỳ hiện tại, hoặc chu kỳ ngay trước nếu vẫn trong vài giây ân hạn */
   isFresh(slot: number, now: Date): boolean {
     const current = this.slotOf(now);
     if (slot === current) return true;

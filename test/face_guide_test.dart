@@ -2,11 +2,11 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qrclass/features/face/engine/face_guide.dart';
-import 'package:qrclass/features/face/engine/face_math.dart';
-import 'package:qrclass/features/face/engine/preview_fit.dart';
+import 'package:qrclass/Utils/Face/FaceGuide.dart';
+import 'package:qrclass/Utils/Face/FaceMath.dart';
+import 'package:qrclass/Utils/Face/PreviewFit.dart';
 
-/// Khuôn mặt rộng 200 px giữa ảnh 480x640, mũi lệch theo [turn].
+/// Khuôn mặt rộng 200 px giữa ảnh 480x640, mũi lệch theo [turn]
 DetectedFace _face(double turn, {double width = 200, double x = 240}) {
   final h = width / 2;
   return DetectedFace(
@@ -102,7 +102,7 @@ void main() {
   });
 
   test('khung oval cố định: chỉ nhận khi mặt ở giữa, lệch bên nào cũng như nhau', () {
-    // Màn hình Pixel 8, khung hình 480x640.
+    // Màn hình Pixel 8, khung hình 480x640
     bool inside(double x, double y) => isInsideOval(
           faceX: x,
           faceY: y,

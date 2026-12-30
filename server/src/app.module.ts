@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 
 import { AttendanceService } from './attendance/attendance.service';
@@ -7,6 +7,7 @@ import { QrService } from './attendance/qr.service';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthService } from './auth/auth.service';
 import { AppErrorFilter } from './common/errors';
+import { ResponseInterceptor } from './common/response';
 import { APP_CONFIG, AppConfig, loadConfig } from './config';
 import {
   AttendanceController,
@@ -50,6 +51,7 @@ const config: AppConfig = loadConfig();
     { provide: APP_CONFIG, useValue: config },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: AppErrorFilter },
+    { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
     DbService,
     AuthService,
     ScheduleService,

@@ -7,8 +7,9 @@ info:
 
     - Đăng nhập trả JWT, app gửi kèm `Authorization: Bearer <token>`.
     - App gửi mã thiết bị trong header `X-Device-Id` (bắt buộc khi điểm danh).
-    - Mọi lỗi có dạng `{ "error": { "code": "...", "message": "..." } }`.
-      Bảng mã lỗi: docs/api/error-codes.md. App chọn câu báo theo `code`.
+    - Mọi API trả cùng một khung: `{ "status": true, "message": "", "code": "", "data": ... }`.
+      Schema của từng API bên dưới mô tả phần `data`. Ảnh và trang `/present` trả nguyên bản, không có khung.
+    - Lỗi có `status = false`, `data = null`, kèm `code` và `message`. Bảng mã lỗi: docs/api/error-codes.md.
     - Thời gian trả về theo ISO 8601 UTC. Ngày gửi lên (`from`, `to`) dạng `yyyy-MM-dd` theo giờ Việt Nam.
 
     ## WebSocket `/ws`
@@ -814,11 +815,10 @@ components:
     Error:
       type: object
       properties:
-        error:
-          type: object
-          properties:
-            code: { type: string, example: QR_EXPIRED }
-            message: { type: string }
+        status: { type: boolean, example: false }
+        message: { type: string, example: 'Mã QR đã hết hạn, hãy quét mã mới.' }
+        code: { type: string, example: QR_EXPIRED }
+        data: { type: object, nullable: true, example: null }
     User:
       type: object
       properties:

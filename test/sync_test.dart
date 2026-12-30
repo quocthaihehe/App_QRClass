@@ -2,111 +2,114 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qrclass/core/errors/app_error.dart';
-import 'package:qrclass/core/network/token_store.dart';
-import 'package:qrclass/core/utils/format.dart';
-import 'package:qrclass/core/viewmodel/load_view_model.dart';
-import 'package:qrclass/data/api/realtime_client.dart';
-import 'support/mock_seed.dart';
-import 'package:qrclass/data/models/app_user.dart';
-import 'package:qrclass/data/models/attendance_record.dart';
-import 'package:qrclass/data/models/class_session.dart';
-import 'package:qrclass/data/models/surprise_check.dart';
-import 'package:qrclass/data/repositories/repositories.dart';
-import 'package:qrclass/features/history/viewmodel/history_viewmodel.dart';
-import 'package:qrclass/features/home/viewmodel/home_viewmodel.dart';
-import 'package:qrclass/features/schedule/viewmodel/schedule_viewmodel.dart';
+import 'package:qrclass/Models/ApiResponse.dart';
+import 'package:qrclass/Models/AttendanceModel.dart';
+import 'package:qrclass/Models/ScheduleModel.dart';
+import 'package:qrclass/Models/SessionCountModel.dart';
+import 'package:qrclass/Models/SessionModel.dart';
+import 'package:qrclass/Models/SurpriseCheckModel.dart';
+import 'package:qrclass/Repository/AttendanceRepository.dart';
+import 'package:qrclass/Repository/ScheduleRepository.dart';
+import 'package:qrclass/Services/Common/LoadService.dart';
+import 'package:qrclass/Services/Home/HomeService.dart';
+import 'package:qrclass/Services/Schedule/HistoryService.dart';
+import 'package:qrclass/Services/Schedule/ScheduleService.dart';
+import 'package:qrclass/Utils/Changes.dart';
+import 'package:qrclass/Utils/ErrorCodes.dart';
+import 'package:qrclass/Utils/Format.dart';
+import 'package:qrclass/Utils/Network/RealtimeClient.dart';
+import 'package:qrclass/Utils/Network/TokenStore.dart';
 
-const _offline = AttendanceException('x', code: ErrorCodes.networkOffline);
+import 'support/mock_seed.dart';
+
+ApiResponse<T> offline<T>() =>
+    ApiResponse(status: false, code: ErrorCodes.networkOffline, message: 'Không có mạng');
 
 Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 5));
 
-class _Counter extends LoadViewModel {
+class CounterService extends LoadService {
   int calls = 0;
   int value = 0;
   Completer<void>? gate;
-  Object? error;
+  String error = '';
 
   @override
-  Future<bool> fetch() async {
+  Future<void> fetch() async {
     calls++;
     await gate?.future;
-    if (error != null) throw error!;
+    if (error != '') return loadFail(error);
     value++;
-    return true;
+    loadSuccess();
   }
-
-  void restart() => startOver();
 }
 
-ClassSession _session(DateTime day, {String course = 'MOB301'}) => ClassSession(
-      id: '$course-${dayKey(day)}-0700',
-      courseCode: course,
-      courseName: 'Lập trình thiết bị di động',
-      room: 'A2-05.03',
-      lecturerId: 'gv1',
-      lecturerName: 'Nguyễn Văn An',
-      start: DateTime(day.year, day.month, day.day, 7),
-      end: DateTime(day.year, day.month, day.day, 9, 30),
-    );
+class FakeSchedule implements ScheduleRepository {
+  bool isOffline = false;
 
-class _Schedule implements ScheduleRepository {
-  bool offline = false;
-
-  /// Chặn câu trả lời của tuần bắt đầu bằng ngày này cho tới khi được thả.
+  /// Chặn câu trả lời của ngày này cho tới khi được thả
   final Map<DateTime, Completer<void>> slow = {};
 
   @override
-  final Listenable changes = ValueNotifier<int>(0);
+  final Changes changes = Changes();
 
   @override
-  Future<List<ClassSession>> sessionsBetween(DateTime from, DateTime to, AppUser user) async {
-    await slow[from]?.future;
-    if (offline) throw _offline;
-    return [_session(from), _session(addDays(from, 2))];
+  Future<ApiResponse<List<SessionModel>>> getSessions(DateTime from, DateTime to) async {
+    if (isOffline) return offline();
+    DateTime first = from.add(const Duration(hours: 7));
+    return ApiResponse(
+      status: true,
+      data: [createSession(first), createSession(first.add(const Duration(days: 2)))],
+    );
   }
 
   @override
-  Future<List<ClassSession>> sessionsOn(DateTime day, AppUser user) async {
-    if (offline) throw _offline;
-    return [_session(day)];
+  Future<ApiResponse<List<SessionModel>>> getSessionsOn(DateTime day) async {
+    await slow[dateOnly(day)]?.future;
+    if (isOffline) return offline();
+    return ApiResponse(
+      status: true,
+      data: [createSession(dateOnly(day).add(const Duration(hours: 7)))],
+    );
   }
 
   @override
-  Future<ClassSession?> ongoing(AppUser user, DateTime now) async => null;
+  Future<ApiResponse<SessionModel>> getOngoing(DateTime now) async {
+    if (isOffline) return offline();
+    return ApiResponse(status: true);
+  }
 
   @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Attendance implements AttendanceRepository {
-  bool offline = false;
+class FakeAttendance implements AttendanceRepository {
+  bool isOffline = false;
   int requests = 0;
-  List<AttendanceRecord> records = [];
+  List<AttendanceModel> records = [];
 
   @override
-  final Listenable changes = ValueNotifier<int>(0);
+  final Changes changes = Changes();
 
   @override
-  Future<List<AttendanceRecord>> forStudent(String studentId) async {
+  Future<ApiResponse<List<AttendanceModel>>> getMyAttendance() async {
     requests++;
-    if (offline) throw _offline;
-    return records;
+    if (isOffline) return offline();
+    return ApiResponse(status: true, data: records);
   }
 
   @override
-  Future<Map<String, SessionCount>> counts(List<String> ids) async {
+  Future<ApiResponse<Map<String, SessionCountModel>>> getCounts(List<String> ids) async {
     requests++;
-    return {for (final id in ids) id: (attended: 1, roster: 12)};
+    if (isOffline) return offline();
+    return ApiResponse(status: true, data: {for (final id in ids) id: SessionCountModel()});
   }
 
   @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Server WebSocket thật trên máy, đủ để thử việc nối, mất và nối lại.
+/// Server WebSocket thật trên máy, đủ để thử việc nối, mất và nối lại
 class _Server {
   _Server(this._http);
 
@@ -153,89 +156,121 @@ Future<void> waitFor(bool Function() ok) async {
 void main() {
   group('Tải dữ liệu', () {
     test('lỗi lần đầu thì báo lỗi, không coi là trống; lỗi lần sau thì giữ dữ liệu cũ', () async {
-      final vm = _Counter()..error = _offline;
-      await vm.load();
-      expect(vm.hasData, isFalse);
-      expect(vm.loading, isFalse);
-      expect(vm.loadError, contains('Không kết nối được máy chủ'));
+      final service = CounterService()..error = 'mất mạng';
+      await service.load();
+      expect(service.hasData, isFalse);
+      expect(service.loading, isFalse);
+      expect(service.loadError, 'mất mạng');
 
-      vm.error = null;
-      await vm.load();
-      expect(vm.hasData, isTrue);
-      expect(vm.loadError, isNull);
+      service.error = '';
+      await service.load();
+      expect(service.hasData, isTrue);
+      expect(service.loadError, '');
 
-      vm.error = _offline;
-      await vm.load();
-      expect(vm.hasData, isTrue);
-      expect(vm.value, 1);
-      expect(vm.loadError, isNotNull);
+      service.error = 'mất mạng';
+      await service.load();
+      expect(service.hasData, isTrue);
+      expect(service.value, 1);
+      expect(service.loadError, 'mất mạng');
     });
 
     test('nhiều lệnh tải dồn dập chỉ thành hai lần gọi server', () async {
-      final vm = _Counter()..gate = Completer<void>();
-      final all = [for (var i = 0; i < 20; i++) vm.load()];
-      vm.gate!.complete();
+      final service = CounterService()..gate = Completer<void>();
+      final all = [for (var i = 0; i < 20; i++) service.load()];
+      service.gate!.complete();
       await Future.wait(all);
-      expect(vm.calls, 2);
+      expect(service.calls, 2);
+      await service.load();
+      expect(service.calls, 3);
     });
 
     test('đóng màn hình trong lúc đang tải thì không báo lỗi', () async {
-      final vm = _Counter()..gate = Completer<void>();
-      final loading = vm.load();
-      vm.dispose();
-      vm.gate!.complete();
+      final service = CounterService()..gate = Completer<void>();
+      final loading = service.load();
+      service.dispose();
+      service.gate!.complete();
       await loading;
-      expect(vm.disposed, isTrue);
+      expect(service.disposed, isTrue);
     });
   });
 
-  group('Màn hình khi mất mạng', () {
-    test('trang chủ và lịch sử không nói "không có gì" khi thật ra chưa tải được', () async {
-      final schedule = _Schedule()..offline = true;
-      final attendance = _Attendance()..offline = true;
-      final home = HomeViewModel(user: MockSeed.student, schedule: schedule, attendance: attendance);
-      final history = HistoryViewModel(user: MockSeed.student, attendance: attendance);
+  group('Trang chủ', () {
+    HomeService createHome(FakeSchedule schedule, FakeAttendance attendance) => HomeService(
+          user: MockSeed.student,
+          scheduleRepository: schedule,
+          attendanceRepository: attendance,
+        );
+
+    test('mất mạng thì báo lỗi, có mạng lại thì hiện lịch', () async {
+      final schedule = FakeSchedule()..isOffline = true;
+      final attendance = FakeAttendance()..isOffline = true;
+      final home = createHome(schedule, attendance);
       await settle();
       expect(home.hasData, isFalse);
-      expect(home.loadError, isNotNull);
-      expect(history.hasData, isFalse);
+      expect(home.loadError, 'Không có mạng');
 
-      schedule.offline = attendance.offline = false;
+      schedule.isOffline = attendance.isOffline = false;
       await home.load();
-      await history.load();
       expect(home.hasData, isTrue);
       expect(home.sessions.length, 1);
-      expect(history.hasData, isTrue);
       home.dispose();
-      history.dispose();
+    });
+
+    test('đổi ngày nhanh: câu trả lời đến muộn của ngày cũ bị bỏ', () async {
+      final schedule = FakeSchedule();
+      final home = createHome(schedule, FakeAttendance());
+      await settle();
+      final tomorrow = addDays(DateTime.now(), 1);
+      schedule.slow[dateOnly(tomorrow)] = Completer<void>();
+      home.selectDay(tomorrow);
+      expect(home.sessions, isEmpty);
+      home.selectDay(addDays(tomorrow, 1));
+      schedule.slow[dateOnly(tomorrow)]!.complete();
+      await settle();
+      expect(home.hasData, isTrue);
+      expect(sameDay(home.sessions.first.start, addDays(tomorrow, 1)), isTrue);
+      home.dispose();
     });
   });
 
-  group('Lịch tuần', () {
+  group('Lịch tuần và lịch sử', () {
+    final monday = mondayOf(DateTime.now());
+
     test('cả tuần chỉ tốn một lần hỏi số liệu điểm danh', () async {
-      final attendance = _Attendance();
-      final vm = ScheduleViewModel(user: MockSeed.lecturer, schedule: _Schedule(), attendance: attendance);
-      await settle();
-      expect(vm.days.length, 2);
-      expect(vm.counts.length, 2);
+      final attendance = FakeAttendance();
+      final service = ScheduleService(FakeSchedule(), attendance);
+      ApiResponse<ScheduleModel> response = await service.getWeek(MockSeed.lecturer, monday);
+      expect(response.data!.sessions.length, 2);
+      expect(response.data!.counts.length, 2);
       expect(attendance.requests, 1);
-      vm.dispose();
     });
 
-    test('chuyển tuần nhanh: câu trả lời đến muộn của tuần cũ bị bỏ', () async {
-      final schedule = _Schedule();
-      final vm = ScheduleViewModel(user: MockSeed.student, schedule: schedule, attendance: _Attendance());
-      await settle();
-      final next = addDays(vm.weekStart, 7);
-      schedule.slow[next] = Completer<void>();
-      vm.shiftWeek(1);
-      expect(vm.days, isEmpty);
-      vm.shiftWeek(1);
-      schedule.slow[next]!.complete();
-      await settle();
-      expect(vm.hasData, isTrue);
-      expect(vm.days.first.key, addDays(next, 7));
-      vm.dispose();
+    test('một trong hai API lỗi thì báo lỗi, không hiện tuần trống', () async {
+      final attendance = FakeAttendance()..isOffline = true;
+      final service = ScheduleService(FakeSchedule(), attendance);
+      final student = await service.getWeek(MockSeed.student, monday);
+      final lecturer = await service.getWeek(MockSeed.lecturer, monday);
+      expect(student.status, isFalse);
+      expect(student.message, 'Không có mạng');
+      expect(lecturer.status, isFalse);
+    });
+
+    test('đếm số buổi, bỏ qua buổi mẫu', () {
+      AttendanceModel record(AttendanceStatus status, {bool isDemo = false}) {
+        AttendanceModel result = AttendanceModel();
+        result.status = status;
+        result.isDemo = isDemo;
+        return result;
+      }
+
+      final service = HistoryService(FakeAttendance());
+      final records = [
+        record(AttendanceStatus.late),
+        record(AttendanceStatus.late, isDemo: true),
+        record(AttendanceStatus.absent),
+      ];
+      expect(service.count(records, AttendanceStatus.late), 1);
+      expect(service.count(records, AttendanceStatus.present), 0);
     });
   });
 
@@ -258,7 +293,7 @@ void main() {
       expect(rt.online.value, isFalse);
       rt.setForeground(true);
       await waitFor(() => rt.online.value);
-      // Nối lại thì đồng bộ toàn bộ, vì lúc nằm nền có thể đã lỡ thay đổi.
+      // Nối lại thì đồng bộ toàn bộ, vì lúc nằm nền có thể đã lỡ thay đổi
       await waitFor(() => topics.length == 2);
       expect(topics.last, RealtimeClient.syncTopic);
       rt.dispose();
@@ -302,11 +337,13 @@ void main() {
     test('đếm ngược đúng dù giờ điện thoại lệch server 10 phút', () {
       final now = DateTime.now();
       for (final skew in [const Duration(minutes: 10), const Duration(minutes: -10)]) {
-        final c = SurpriseCheck.fromServer(json(42000, now.add(skew)));
-        expect(c.isActive(now), isTrue);
-        expect(c.secondsLeft(DateTime.now()), 42);
-        expect(c.durationSeconds, 60);
-        expect(SurpriseCheck.fromServer(json(0, now.add(skew))).isActive(DateTime.now()), isFalse);
+        final check = SurpriseCheckModel.fromJson(json(42000, now.add(skew)));
+        expect(check.isActive(now), isTrue);
+        expect(check.secondsLeft(DateTime.now()), 42);
+        expect(check.durationSeconds, 60);
+        final ended = SurpriseCheckModel.fromJson(json(0, now.add(skew)));
+        expect(ended.isActive(DateTime.now()), isFalse);
+        expect(ended.secondsLeft(DateTime.now()), 0);
       }
     });
   });

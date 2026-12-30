@@ -35,7 +35,7 @@ export interface Plan {
   removed: { course: string; names: string[] }[];
 }
 
-/** Bỏ các ký tự dễ đọc nhầm: 0 O, 1 l I. */
+/** Bỏ các ký tự dễ đọc nhầm: 0 O, 1 l I */
 const LETTERS = 'abcdefghijkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
 
@@ -44,7 +44,7 @@ const SAMPLE = `(email LIKE '%@qrclass.app' AND (id GLOB 'sv[0-9]*' OR id GLOB '
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const day = (d: number) => (d === 7 ? 'Chủ nhật' : `Thứ ${d + 1}`);
 
-/** So file với dữ liệu đang có để biết sẽ thêm, sửa, bớt gì. Chưa ghi gì cả. */
+/** So file với dữ liệu đang có để biết sẽ thêm, sửa, bớt gì. Chưa ghi gì cả */
 export async function planImport(db: DbService, data: ImportData): Promise<Plan> {
   const errors = [...data.errors];
   const warnings: string[] = [];
@@ -84,7 +84,7 @@ export async function planImport(db: DbService, data: ImportData): Promise<Plan>
     (dbCourses.has(c.code) ? updatedCourses : newCourses).push(c);
   }
 
-  // Trùng phòng hoặc trùng giảng viên thường là gõ nhầm, nhưng có trường hợp học ghép nên chỉ nhắc.
+  // Trùng phòng hoặc trùng giảng viên thường là gõ nhầm, nhưng có trường hợp học ghép nên chỉ nhắc
   const all = data.courses.flatMap((c) => c.slots.map((s) => ({ c, s })));
   for (let i = 0; i < all.length; i++) {
     for (let j = i + 1; j < all.length; j++) {
@@ -133,7 +133,7 @@ function overlaps(a: SlotRow, b: SlotRow): boolean {
 
 /**
  * Ghi vào cơ sở dữ liệu trong một giao dịch: lỗi giữa chừng thì không có gì thay đổi.
- * [saveAccounts] được gọi trước khi chốt, để không bao giờ có tài khoản mà mất mật khẩu.
+ * [saveAccounts] được gọi trước khi chốt, để không bao giờ có tài khoản mà mất mật khẩu
  */
 export async function applyImport(
   db: DbService,
@@ -148,7 +148,7 @@ export async function applyImport(
   const plan = await planImport(db, data);
   if (plan.errors.length > 0) throw new Error(plan.errors.join('\n'));
 
-  // Băm mật khẩu khá lâu nên làm trước, không giữ giao dịch khiến server đang chạy phải đợi.
+  // Băm mật khẩu khá lâu nên làm trước, không giữ giao dịch khiến server đang chạy phải đợi
   const secrets = new Map<PersonRow, { password: string; hash: string }>();
   const needHash = [
     ...plan.newPeople,
@@ -165,7 +165,7 @@ export async function applyImport(
   await db.tx(async (c) => {
     for (const p of plan.newPeople) {
       const { password, hash } = secrets.get(p)!;
-      // Không có email thì đăng nhập bằng mã số.
+      // Không có email thì đăng nhập bằng mã số
       const login = p.email ?? p.code.toLowerCase();
       await c.query(
         `INSERT INTO users (id, email, password_hash, name, code, role, department)
@@ -221,7 +221,7 @@ export async function applyImport(
 
 /**
  * Buổi học được tính từ thời khóa biểu, nên xóa một dòng cũ sẽ làm mất các buổi đã học.
- * Vì vậy lịch cũ được cho kết thúc vào hôm qua, lịch mới bắt đầu từ hôm nay.
+ * Vì vậy lịch cũ được cho kết thúc vào hôm qua, lịch mới bắt đầu từ hôm nay
  */
 async function writeSlots(c: DbClient, course: CourseRow, today: Date): Promise<void> {
   const start = dayText(today);
@@ -242,7 +242,7 @@ async function writeSlots(c: DbClient, course: CourseRow, today: Date): Promise<
         !kept.has(o.id) && o.weekday === s.weekday && o.start_minute === s.start &&
         o.duration_min === s.minutes && o.room_code === s.room,
     );
-    // Dòng lịch đã kết thúc mà nhập lại y hệt thì đã có sẵn, không ghi thêm lần nữa.
+    // Dòng lịch đã kết thúc mà nhập lại y hệt thì đã có sẵn, không ghi thêm lần nữa
     if (
       s.toDay && s.toDay < start &&
       all.some(
@@ -281,7 +281,7 @@ export async function countSample(db: DbService): Promise<number> {
   return row?.n ?? 0;
 }
 
-/** Xóa tài khoản mẫu (mật khẩu ai cũng biết), các môn của họ và mọi dữ liệu đi kèm. */
+/** Xóa tài khoản mẫu (mật khẩu ai cũng biết), các môn của họ và mọi dữ liệu đi kèm */
 async function deleteSample(c: DbClient): Promise<void> {
   const people = `SELECT id FROM users WHERE ${SAMPLE}`;
   const courses = `SELECT code FROM courses WHERE lecturer_id IN (${people})`;

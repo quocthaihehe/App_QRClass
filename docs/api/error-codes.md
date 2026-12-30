@@ -1,12 +1,12 @@
 # Bảng mã lỗi QRClass
 
-Server trả mọi lỗi theo một dạng:
+Mọi API trả cùng một khung. Thành công thì `status` là `true` và kết quả nằm trong `data`. Lỗi thì `status` là `false`:
 
 ```json
-{ "error": { "code": "QR_EXPIRED", "message": "Mã QR đã hết hạn, hãy quét mã mới." } }
+{ "status": false, "message": "Mã QR đã hết hạn, hãy quét mã mới.", "code": "QR_EXPIRED", "data": null }
 ```
 
-App chọn tiêu đề và câu báo theo `code` (file `lib/core/errors/app_error.dart`). `message` chỉ dùng khi app chưa biết mã đó. Thêm mã mới thì sửa cả ba chỗ: `server/src/common/errors.ts`, file Dart trên và bảng này.
+Các màn hiện thẳng `message` của server. Riêng màn quét mã cần thêm tiêu đề và biểu tượng nên chọn câu báo theo `code` (file `lib/Utils/ErrorInfo.dart`). Thêm mã mới thì sửa `server/src/common/errors.ts`, `lib/Utils/ErrorCodes.dart` và bảng này.
 
 | Mã | HTTP | Khi nào | App báo gì |
 | --- | --- | --- | --- |

@@ -1,5 +1,7 @@
 # QRClass – Kế hoạch dựng khung app (bản nháp chờ duyệt)
 
+> Bản kế hoạch ban đầu, giữ để tham khảo. Cấu trúc thư mục hiện tại xem ở README.
+
 Ngày: 07/12/2026 · Thư mục: `D:\AppQRClass` · Thiết kế gốc: `docs/QRClass_design_ban4.txt`
 
 ## 1. Phạm vi lần này

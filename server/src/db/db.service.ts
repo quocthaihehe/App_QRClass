@@ -10,12 +10,12 @@ import { MIGRATIONS } from './schema';
 
 type Row = object;
 
-/** Dùng trong [DbService.tx]: các câu lệnh chạy chung một giao dịch. */
+/** Dùng trong [DbService.tx]: các câu lệnh chạy chung một giao dịch */
 export interface DbClient {
   query<T extends Row = Row>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
 }
 
-/** SQLite không có kiểu đúng/sai và ngày giờ: lưu 0/1 và chuỗi ISO 8601 UTC, đọc ra thì đổi lại. */
+/** SQLite không có kiểu đúng/sai và ngày giờ: lưu 0/1 và chuỗi ISO 8601 UTC, đọc ra thì đổi lại */
 const BOOLEAN_COLUMNS = new Set(['is_open', 'manual']);
 const isDateColumn = (name: string) => name.endsWith('_at') || name === 'session_start';
 
@@ -42,18 +42,18 @@ function fromSqlite(row: Record<string, unknown>): Record<string, unknown> {
  * Tham số viết $1, $2... Hàm now() trả giờ hiện tại dạng ISO 8601.
  *
  * Cả server dùng chung một kết nối, nên khi một giao dịch đang chạy thì câu lệnh của request
- * khác phải đợi. Không đợi thì chúng lọt vào giao dịch đó và mất theo nếu nó bị hủy.
+ * khác phải đợi. Không đợi thì chúng lọt vào giao dịch đó và mất theo nếu nó bị hủy
  */
 @Injectable()
 export class DbService implements OnModuleDestroy {
   private readonly db: DatabaseSync;
   private readonly statements = new Map<string, StatementSync>();
   private readonly txContext = new AsyncLocalStorage<{ active: boolean }>();
-  /** Giao dịch xếp cuối hàng đợi, null khi không có giao dịch nào. */
+  /** Giao dịch xếp cuối hàng đợi, null khi không có giao dịch nào */
   private tail: Promise<void> | null = null;
 
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
-    // Jest chưa nhận ra node:sqlite khi import thường, nên lấy qua getBuiltinModule.
+    // Jest chưa nhận ra node:sqlite khi import thường, nên lấy qua getBuiltinModule
     const sqlite = process.getBuiltinModule?.('node:sqlite');
     if (!sqlite) throw new Error('Cần Node.js 22.13 trở lên để dùng SQLite có sẵn.');
     if (config.databasePath !== ':memory:') {
@@ -123,7 +123,7 @@ export class DbService implements OnModuleDestroy {
     }
   }
 
-  /** Chạy các thay đổi lược đồ chưa chạy. Gọi một lần lúc khởi động. */
+  /** Chạy các thay đổi lược đồ chưa chạy. Gọi một lần lúc khởi động */
   async migrate(): Promise<void> {
     this.db.exec(
       'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)',

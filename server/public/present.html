@@ -126,7 +126,8 @@
   async function newPairing() {
     const res = await fetch('/displays', { method: 'POST' });
     if (!res.ok) throw new Error('Không tạo được mã ghép');
-    const p = await res.json();
+    const body = await res.json();
+    const p = body.data;
     sessionStorage.setItem(KEY, JSON.stringify({ displayId: p.displayId, secret: p.secret }));
     $('pairQr').innerHTML = p.pairingSvg;
     $('pairCode').textContent = p.code;

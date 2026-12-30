@@ -9,7 +9,7 @@ interface ClientState {
   user: UserRow | null;
   sessions: Set<string>;
   displayId: string | null;
-  /** Có nhận được gì từ lần kiểm tra trước không. */
+  /** Có nhận được gì từ lần kiểm tra trước không */
   alive: boolean;
 }
 
@@ -22,7 +22,7 @@ type Handler<T> = (data: T, user: UserRow) => Promise<void>;
  * "attendance" (danh sách đầy đủ) và "session.state" mỗi khi có thay đổi.
  * Sau khi "auth", cả sinh viên và giảng viên nhận "changed" kèm topic khi dữ liệu của mình đổi
  * (đơn nghỉ, điểm danh bất ngờ, yêu cầu cần duyệt), rồi app tự hỏi lại phần đó.
- * Trang chiếu: gửi "display" kèm displayId và secret để nhận "display.*".
+ * Trang chiếu: gửi "display" kèm displayId và secret để nhận "display.*"
  */
 @Injectable()
 export class RealtimeService implements OnModuleDestroy {
@@ -46,7 +46,7 @@ export class RealtimeService implements OnModuleDestroy {
       };
       socket.on('pong', seen);
       socket.on('message', seen);
-      // Xử lý lần lượt: app gửi "auth" rồi "watch" liền nhau, "watch" phải đợi "auth" xong.
+      // Xử lý lần lượt: app gửi "auth" rồi "watch" liền nhau, "watch" phải đợi "auth" xong
       let queue = Promise.resolve();
       socket.on('message', (raw) => {
         queue = queue.then(() => this.onMessage(socket, raw.toString()));
@@ -54,7 +54,7 @@ export class RealtimeService implements OnModuleDestroy {
       socket.on('close', () => this.clients.delete(socket));
       socket.on('error', () => this.clients.delete(socket));
     });
-    // Điện thoại mất sóng không báo đóng kết nối: 30 giây không trả lời thì bỏ.
+    // Điện thoại mất sóng không báo đóng kết nối: 30 giây không trả lời thì bỏ
     this.heartbeat = setInterval(() => {
       for (const [socket, st] of this.clients) {
         if (!st.alive) {
@@ -69,12 +69,12 @@ export class RealtimeService implements OnModuleDestroy {
     this.heartbeat.unref();
   }
 
-  /** AttendanceService đăng ký: kiểm tra quyền và gửi ảnh chụp ban đầu khi có người "watch". */
+  /** AttendanceService đăng ký: kiểm tra quyền và gửi ảnh chụp ban đầu khi có người "watch" */
   onWatch(handler: Handler<{ sessionId: string; socket: WebSocket }>): void {
     this.watchHandler = handler;
   }
 
-  /** DisplayService đăng ký: xác minh trang chiếu và gửi trạng thái ban đầu. */
+  /** DisplayService đăng ký: xác minh trang chiếu và gửi trạng thái ban đầu */
   onDisplay(
     handler: (data: { displayId: string; secret: string; socket: WebSocket }) => Promise<boolean>,
   ): void {
@@ -146,7 +146,7 @@ export class RealtimeService implements OnModuleDestroy {
     }
   }
 
-  /** Báo cho từng người là dữ liệu [topic] của họ vừa đổi. */
+  /** Báo cho từng người là dữ liệu [topic] của họ vừa đổi */
   notifyUsers(userIds: Iterable<string>, topic: 'leave' | 'surprise' | 'requests' | 'attendance' | 'schedule'): void {
     const ids = new Set(userIds);
     for (const [socket, st] of this.clients) {

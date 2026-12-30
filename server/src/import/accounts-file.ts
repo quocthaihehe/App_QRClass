@@ -7,7 +7,7 @@ const esc = (s: string) =>
     // eslint-disable-next-line no-control-regex
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
 
-/** File Excel một trang, mọi ô là chữ để mã số không mất số 0 ở đầu. */
+/** File Excel một trang, mọi ô là chữ để mã số không mất số 0 ở đầu */
 export function accountsWorkbook(accounts: NewAccount[]): Uint8Array {
   const rows = [
     ['Vai trò', 'Họ tên', 'Mã số', 'Tên đăng nhập', 'Mật khẩu', 'Môn'],

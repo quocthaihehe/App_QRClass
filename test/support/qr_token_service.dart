@@ -2,11 +2,12 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
-import 'package:qrclass/data/models/qr_token.dart';
+import 'package:qrclass/Models/QrTicketModel.dart';
+import 'package:qrclass/Utils/QrFormat.dart';
 
 enum QrCheck { valid, expired, invalid }
 
-/// Ký và kiểm tra mã QR trong test, giống cách server làm.
+/// Ký và kiểm tra mã QR trong test, giống cách server làm
 class QrTokenService {
   QrTokenService._();
 
@@ -24,7 +25,7 @@ class QrTokenService {
 
   static int slotOf(DateTime t) => _epoch(t) ~/ slotSeconds;
 
-  /// Số giây còn lại của mã hiện tại (từ 1 đến [slotSeconds]).
+  /// Số giây còn lại của mã hiện tại (từ 1 đến [slotSeconds])
   static int secondsLeft(DateTime t) => slotSeconds - _epoch(t) % slotSeconds;
 
   static String _sign(String sessionId, int slot) {
@@ -38,13 +39,13 @@ class QrTokenService {
     return '${QrFormat.prefix}|$sessionId|$slot|${_sign(sessionId, slot)}';
   }
 
-  static QrTicket ticket(String sessionId, DateTime now) {
+  static QrTicketModel ticket(String sessionId, DateTime now) {
     final slot = slotOf(now);
-    return QrTicket(
-      token: issue(sessionId, now),
-      slotSeconds: slotSeconds,
-      expiresAt: DateTime.fromMillisecondsSinceEpoch((slot + 1) * slotSeconds * 1000),
-    );
+    final ticket = QrTicketModel();
+    ticket.token = issue(sessionId, now);
+    ticket.slotSeconds = slotSeconds;
+    ticket.expiresAt = DateTime.fromMillisecondsSinceEpoch((slot + 1) * slotSeconds * 1000);
+    return ticket;
   }
 
   static QrCheck validate(String token, String sessionId, DateTime now) {
@@ -56,7 +57,7 @@ class QrTokenService {
     if (slot == null || parts[3] != _sign(sessionId, slot)) return QrCheck.invalid;
     final current = slotOf(now);
     if (slot == current) return QrCheck.valid;
-    // Cho phép mã của chu kỳ trước thêm vài giây (độ trễ mạng, thời gian quét).
+    // Cho phép mã của chu kỳ trước thêm vài giây (độ trễ mạng, thời gian quét)
     if (slot == current - 1 && _epoch(now) % slotSeconds < graceSeconds) return QrCheck.valid;
     return QrCheck.expired;
   }

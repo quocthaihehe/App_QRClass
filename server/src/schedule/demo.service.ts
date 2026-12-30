@@ -7,13 +7,13 @@ import { DbService } from '../db/db.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { isOngoing, ScheduleService } from './schedule.service';
 
-/** Buổi mẫu dài 2 tiếng, ngắn hơn nếu sắp tới giờ lớp thật. */
+/** Buổi mẫu dài 2 tiếng, ngắn hơn nếu sắp tới giờ lớp thật */
 const DEMO_MINUTES = 120;
 
 /**
  * Buổi mẫu để thử điểm danh ngoài giờ học. Giảng viên DEMO_LECTURER mở app lúc không có lớp nào
  * đang diễn ra thì có ngay một buổi của môn họ dạy, sinh viên trong lớp quét được như buổi thật.
- * Buổi mẫu không tính vào số buổi hay lịch sử vắng, và bị xóa khi sang ngày khác.
+ * Buổi mẫu không tính vào số buổi hay lịch sử vắng, và bị xóa khi sang ngày khác
  */
 @Injectable()
 export class DemoService {
@@ -27,7 +27,7 @@ export class DemoService {
   async ensure(user: UserRow, now = new Date()): Promise<void> {
     if (!this.config.demoLecturer || user.role !== 'lecturer' || user.code !== this.config.demoLecturer) return;
     const today = dateOnly(now);
-    // Tính cả hôm qua, vì buổi mẫu mở lúc khuya có thể kéo qua nửa đêm.
+    // Tính cả hôm qua, vì buổi mẫu mở lúc khuya có thể kéo qua nửa đêm
     const sessions = await this.schedule.forUser(user, addDays(today, -1), today);
     if (sessions.some((s) => isOngoing(s, now))) return;
 
@@ -43,7 +43,7 @@ export class DemoService {
     const minutes = Math.min(DEMO_MINUTES, next ? minuteOf(next.start) - minute : DEMO_MINUTES);
 
     const created = await this.db.tx(async (c) => {
-      // Nhiều màn hình hỏi lịch cùng lúc thì chỉ một buổi được tạo.
+      // Nhiều màn hình hỏi lịch cùng lúc thì chỉ một buổi được tạo
       const running = await c.query(
         'SELECT 1 FROM demo_sessions WHERE day = $1 AND start_minute + minutes > $2',
         [dayKey(today), minute],
@@ -64,7 +64,7 @@ export class DemoService {
     this.realtime.notifyUsers([user.id, ...students.map((s) => s.student_id)], 'schedule');
   }
 
-  /** Xóa buổi mẫu của những ngày trước cùng mọi dữ liệu của chúng. */
+  /** Xóa buổi mẫu của những ngày trước cùng mọi dữ liệu của chúng */
   private async removeOld(today: Date): Promise<void> {
     await this.db.tx(async (c) => {
       const old = `SELECT session_id FROM demo_ids WHERE day < $1`;

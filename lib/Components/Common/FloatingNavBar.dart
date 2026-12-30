@@ -1,0 +1,164 @@
+import 'package:flutter/material.dart';
+
+import 'Pressable.dart';
+import '../../Utils/Theme/AppColors.dart';
+import '../../Utils/Theme/AppTypography.dart';
+import 'NavIcon.dart';
+
+class FloatingNavBar extends StatelessWidget {
+  FloatingNavBar({
+    super.key,
+    required this.index,
+    required this.onTap,
+    required this.initials,
+    required this.qrRingColor,
+  });
+
+  final int index;
+  final ValueChanged<int> onTap;
+  final String initials;
+  final Color qrRingColor;
+
+  static const double barHeight = 70;
+  static const double buttonSize = 64;
+  static const double raise = 24;
+
+  @override
+  Widget build(BuildContext context) {
+    AppColors c = context.colors;
+    BorderRadius radius = BorderRadius.circular(barHeight / 2);
+
+    return SizedBox(
+      height: barHeight + raise + 4,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: barHeight,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.card,
+                borderRadius: radius,
+                border: Border.all(color: c.line),
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: _tab(c, 0, NavIconKind.home)),
+                  Expanded(child: _tab(c, 1, NavIconKind.schedule)),
+                  Expanded(child: SizedBox.shrink()),
+                  Expanded(child: _tab(c, 3, NavIconKind.leave)),
+                  Expanded(child: _avatarTab(c)),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: (barHeight - buttonSize) / 2 + raise,
+            child: Center(child: _QrButton(ringColor: qrRingColor, onTap: () => onTap(2))),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tab(AppColors c, int i, NavIconKind kind) {
+    bool selected = index == i;
+    return _TabSlot(
+      selected: selected,
+      onTap: () => onTap(i),
+      icon: NavIcon(
+        kind: kind,
+        color: selected ? c.text : c.muted,
+        cut: c.card,
+        fill: selected ? 1 : 0,
+      ),
+    );
+  }
+
+  Widget _avatarTab(AppColors c) {
+    bool selected = index == 4;
+    return _TabSlot(
+      selected: selected,
+      onTap: () => onTap(4),
+      icon: Container(
+        width: 26,
+        height: 26,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: selected ? c.accent : c.muted.withValues(alpha: 0.22),
+        ),
+        child: Text(
+          initials,
+          style: AppText.display(10, selected ? c.onAccent : c.muted, weight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabSlot extends StatelessWidget {
+  _TabSlot({required this.selected, required this.onTap, required this.icon});
+
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget icon;
+
+  @override
+  Widget build(BuildContext context) {
+    AppColors c = context.colors;
+    return Pressable(
+      onTap: onTap,
+      scale: 0.88,
+      child: SizedBox.expand(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            icon,
+            SizedBox(height: 5),
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                color: selected ? c.accent : Colors.transparent,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QrButton extends StatelessWidget {
+  _QrButton({required this.ringColor, required this.onTap});
+
+  final Color ringColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    AppColors c = context.colors;
+    return Pressable(
+      onTap: onTap,
+      scale: 0.92,
+      child: Container(
+        width: FloatingNavBar.buttonSize,
+        height: FloatingNavBar.buttonSize,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: c.accent,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: ringColor, width: 4),
+        ),
+        child: NavIcon(kind: NavIconKind.qr, color: c.onAccent, cut: c.accent, size: 26),
+      ),
+    );
+  }
+}

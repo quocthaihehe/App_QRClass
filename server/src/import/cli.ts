@@ -10,7 +10,7 @@ import { accountsWorkbook } from './accounts-file';
 import { applyImport, countSample, Plan, planImport } from './importer';
 import { readImportFile } from './workbook';
 
-/** Chạy từ nhap-lop.bat: xem trước, hỏi lại rồi mới ghi. */
+/** Chạy từ nhap-lop.bat: xem trước, hỏi lại rồi mới ghi */
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const flag = (name: string) => args.includes(name);

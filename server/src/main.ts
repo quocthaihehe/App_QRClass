@@ -22,7 +22,7 @@ async function main(): Promise<void> {
   console.log(lines.join('\n'));
 }
 
-/** Địa chỉ của máy này trong mạng nội bộ, bỏ card mạng ảo của WSL, Hyper-V, VirtualBox, VMware. */
+/** Địa chỉ của máy này trong mạng nội bộ, bỏ card mạng ảo của WSL, Hyper-V, VirtualBox, VMware */
 function lanAddresses(): { name: string; address: string }[] {
   return Object.entries(networkInterfaces())
     .filter(([name]) => !/vethernet|wsl|hyper-v|virtualbox|vmware|vbox|docker|loopback/i.test(name))

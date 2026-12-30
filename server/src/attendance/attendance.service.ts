@@ -48,7 +48,7 @@ interface TicketRow {
   attempts: number;
 }
 
-/** Một lượt quét được thử khuôn mặt tối đa bao nhiêu lần. */
+/** Một lượt quét được thử khuôn mặt tối đa bao nhiêu lần */
 const MAX_FACE_TRIES = 5;
 
 export type SessionChange = 'attendance' | 'opened' | 'closed';
@@ -136,7 +136,7 @@ export class AttendanceService {
     return this.db.one<StateRow>('SELECT * FROM session_state WHERE session_id = $1', [sessionId]);
   }
 
-  /** Hết giờ học thì coi như đã đóng, dù giảng viên quên bấm đóng. */
+  /** Hết giờ học thì coi như đã đóng, dù giảng viên quên bấm đóng */
   async state(sessionId: string) {
     const row = await this.stateRow(sessionId);
     const s = row?.is_open ? await this.schedule.byId(sessionId) : null;
@@ -173,7 +173,7 @@ export class AttendanceService {
     ));
   }
 
-  /** Mã của các sinh viên có tên trong lớp. */
+  /** Mã của các sinh viên có tên trong lớp */
   async studentIds(courseCode: string): Promise<string[]> {
     const rows = await this.db.query<{ student_id: string }>(
       'SELECT student_id FROM enrollments WHERE course_code = $1',
@@ -184,7 +184,7 @@ export class AttendanceService {
 
   // ---------- Giảng viên ----------
 
-  /** Danh sách lớp của đúng môn trong buổi này. */
+  /** Danh sách lớp của đúng môn trong buổi này */
   async rosterOf(sessionId: string, user: UserRow) {
     const s = await this.sessionForLecturer(sessionId, user);
     const rows = await this.db.query<UserRow>(
@@ -195,7 +195,7 @@ export class AttendanceService {
     return rows.map(userToJson);
   }
 
-  /** Số người có mặt và sĩ số của nhiều buổi trong một lần hỏi. Buổi của người khác thì bỏ qua. */
+  /** Số người có mặt và sĩ số của nhiều buổi trong một lần hỏi. Buổi của người khác thì bỏ qua */
   async counts(sessionIds: string[], user: UserRow) {
     const courses = await this.schedule.coursesOf(user);
     const mine = sessionIds.filter((id) => courses.has(courseOf(id)));
@@ -240,7 +240,7 @@ export class AttendanceService {
     return this.state(s.id);
   }
 
-  /** Mã QR hiện tại của buổi đang mở. Chỉ giảng viên của buổi và trang chiếu đã ghép mới lấy được. */
+  /** Mã QR hiện tại của buổi đang mở. Chỉ giảng viên của buổi và trang chiếu đã ghép mới lấy được */
   async ticketFor(sessionId: string, now = new Date()): Promise<QrTicket> {
     const row = await this.stateRow(sessionId);
     if (!row || !(await this.state(sessionId)).isOpen) {
@@ -309,7 +309,7 @@ export class AttendanceService {
     return recordToJson(row!);
   }
 
-  /** Đơn nghỉ được duyệt: ghi "có phép", trừ khi sinh viên đã có mặt trong buổi đó. */
+  /** Đơn nghỉ được duyệt: ghi "có phép", trừ khi sinh viên đã có mặt trong buổi đó */
   async excuse(s: ClassSession, studentId: string, editor: UserRow): Promise<void> {
     if (await this.attended(s.id, studentId)) return;
     await this.markManual(s.id, studentId, 'excused', editor);
@@ -328,7 +328,7 @@ export class AttendanceService {
 
   /**
    * Buổi đã mở điểm danh, đã kết thúc mà sinh viên không có lượt nào thì là vắng.
-   * Buổi giảng viên không mở điểm danh và buổi mẫu thì không tính.
+   * Buổi giảng viên không mở điểm danh và buổi mẫu thì không tính
    */
   private async missed(user: UserRow, records: AttendanceRow[]) {
     const known = new Set(records.map((r) => r.session_id));
@@ -369,7 +369,7 @@ export class AttendanceService {
    *
    * Kiểm tra theo thứ tự cố định để mỗi lượt sai chỉ nhận đúng một mã lỗi:
    * mã đúng dạng, buổi tồn tại, có tên trong lớp, buổi đang mở, chưa kết thúc,
-   * chữ ký đúng, mã còn hạn, đúng điện thoại đã gắn, chưa điểm danh, đã có khuôn mặt.
+   * chữ ký đúng, mã còn hạn, đúng điện thoại đã gắn, chưa điểm danh, đã có khuôn mặt
    */
   async scan(user: UserRow, deviceId: string | null, token: string) {
     const now = new Date();
@@ -414,13 +414,13 @@ export class AttendanceService {
     return status !== null && ATTENDED.has(status);
   }
 
-  /** Giảng viên đã ghi vắng thì quét lại mã cũng không đổi được, phải do giảng viên sửa. */
+  /** Giảng viên đã ghi vắng thì quét lại mã cũng không đổi được, phải do giảng viên sửa */
   private assertCanCheckIn(status: AttendanceStatus | null): void {
     if (status && ATTENDED.has(status)) throw new AppError(ErrorCode.ALREADY_CHECKED_IN);
     if (status === 'absent') throw new AppError(ErrorCode.MARKED_ABSENT);
   }
 
-  /** Bước 2: khuôn mặt khớp thì ghi nhận. Giờ điểm danh là giờ quét mã. */
+  /** Bước 2: khuôn mặt khớp thì ghi nhận. Giờ điểm danh là giờ quét mã */
   async checkIn(user: UserRow, deviceId: string | null, ticketId: string, face: Float32Array) {
     const ticket = await this.db.one<TicketRow>(
       'SELECT * FROM checkin_tickets WHERE id = $1 AND student_id = $2',
@@ -429,7 +429,7 @@ export class AttendanceService {
     if (!ticket || new Date() >= ticket.expires_at) throw new AppError(ErrorCode.CHECKIN_EXPIRED);
     if (ticket.device_id !== deviceId) throw new AppError(ErrorCode.DEVICE_MISMATCH);
     const s = await this.sessionOr404(ticket.session_id);
-    // Tăng số lần thử trước khi so khớp, để gửi dồn nhiều request cùng lúc cũng không vượt giới hạn.
+    // Tăng số lần thử trước khi so khớp, để gửi dồn nhiều request cùng lúc cũng không vượt giới hạn
     const tries = await this.db.one<{ attempts: number }>(
       'UPDATE checkin_tickets SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts',
       [ticket.id],

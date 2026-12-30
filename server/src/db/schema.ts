@@ -1,7 +1,7 @@
 /**
  * Lược đồ cơ sở dữ liệu SQLite. Ngày giờ là chuỗi ISO 8601 UTC, đúng/sai là 0/1
  * (DbService tự chuyển đổi). Mỗi phần tử là một lần thay đổi, chạy đúng một lần theo thứ tự.
- * Thêm thay đổi mới thì nối vào cuối mảng, không sửa phần đã có.
+ * Thêm thay đổi mới thì nối vào cuối mảng, không sửa phần đã có
  */
 export const MIGRATIONS: string[] = [
   `
@@ -92,7 +92,7 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX display_pairings_code ON display_pairings(code);
   `,
   `
-  -- embedding: 256 số thực mã hóa AES-256-GCM. Không lưu ảnh khuôn mặt.
+  -- embedding: 256 số thực mã hóa AES-256-GCM. Không lưu ảnh khuôn mặt
   CREATE TABLE faces (
     user_id    TEXT PRIMARY KEY REFERENCES users(id),
     embedding  BLOB NOT NULL,
@@ -113,7 +113,7 @@ export const MIGRATIONS: string[] = [
   CREATE UNIQUE INDEX face_change_one_pending
     ON face_change_requests(user_id) WHERE status = 'pending';
 
-  -- Lượt quét đã hợp lệ, đang chờ xác thực khuôn mặt.
+  -- Lượt quét đã hợp lệ, đang chờ xác thực khuôn mặt
   CREATE TABLE checkin_tickets (
     id         TEXT PRIMARY KEY,
     session_id TEXT NOT NULL,
@@ -148,7 +148,7 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX leave_requests_student ON leave_requests(student_id);
   CREATE INDEX leave_requests_course ON leave_requests(course_code);
-  -- Mỗi buổi chỉ có một đơn đang chờ hoặc đã duyệt. Đơn bị từ chối thì gửi lại được.
+  -- Mỗi buổi chỉ có một đơn đang chờ hoặc đã duyệt. Đơn bị từ chối thì gửi lại được
   CREATE UNIQUE INDEX leave_requests_one_active
     ON leave_requests(session_id, student_id) WHERE status IN ('pending', 'approved');
 
@@ -177,21 +177,21 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (check_id, student_id)
   );
 
-  -- Khuôn mặt gửi lên giống với người khác thì ghi lại là ai để giảng viên xem khi duyệt.
+  -- Khuôn mặt gửi lên giống với người khác thì ghi lại là ai để giảng viên xem khi duyệt
   ALTER TABLE face_change_requests ADD COLUMN duplicate_of TEXT REFERENCES users(id);
   `,
   `
-  -- Ngày đầu và ngày cuối (yyyy-MM-dd) áp dụng dòng lịch này, trống là không giới hạn.
+  -- Ngày đầu và ngày cuối (yyyy-MM-dd) áp dụng dòng lịch này, trống là không giới hạn
   ALTER TABLE course_slots ADD COLUMN from_day TEXT;
   ALTER TABLE course_slots ADD COLUMN to_day TEXT;
   `,
   `
-  -- Buổi mẫu thuộc môn nào và dài bao nhiêu phút.
+  -- Buổi mẫu thuộc môn nào và dài bao nhiêu phút
   ALTER TABLE demo_sessions ADD COLUMN course_code TEXT NOT NULL DEFAULT 'MOB301';
   ALTER TABLE demo_sessions ADD COLUMN minutes INTEGER NOT NULL DEFAULT 120;
   `,
   `
-  -- Bỏ môn "Lớp thử" (LOPTHU) của bản trước.
+  -- Bỏ môn "Lớp thử" (LOPTHU) của bản trước
   DELETE FROM surprise_responses WHERE check_id IN (SELECT id FROM surprise_checks WHERE session_id LIKE 'LOPTHU-%');
   DELETE FROM surprise_checks WHERE session_id LIKE 'LOPTHU-%';
   DELETE FROM leave_requests WHERE course_code = 'LOPTHU';
@@ -203,9 +203,21 @@ export const MIGRATIONS: string[] = [
   DELETE FROM enrollments WHERE course_code = 'LOPTHU';
   DELETE FROM courses WHERE code = 'LOPTHU';
 
-  -- Mã buổi học của từng buổi mẫu.
+  -- Mã buổi học của từng buổi mẫu
   CREATE VIEW demo_ids AS
     SELECT day, course_code || '-' || day || '-' || printf('%02d%02d', start_minute / 60, start_minute % 60) AS session_id
       FROM demo_sessions;
+  `,
+  `
+  -- Bảng ghi lại lỗi 500 của server để xem lại sau
+  CREATE TABLE error_logs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    method     TEXT NOT NULL,
+    path       TEXT NOT NULL,
+    user_id    TEXT,
+    message    TEXT NOT NULL,
+    detail     TEXT
+  );
   `,
 ];

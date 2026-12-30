@@ -1,29 +1,29 @@
 import { resolve } from 'node:path';
 
-/** Cấu hình đọc từ biến môi trường. Xem .env.example. */
+/** Cấu hình đọc từ biến môi trường. Xem .env.example */
 export interface AppConfig {
   port: number;
-  /** File SQLite. Đường dẫn tương đối tính từ thư mục server. */
+  /** File SQLite. Đường dẫn tương đối tính từ thư mục server */
   databasePath: string;
   jwtSecret: string;
   jwtExpiresIn: string;
-  /** Độ dài một chu kỳ mã QR, tính bằng giây. */
+  /** Độ dài một chu kỳ mã QR, tính bằng giây */
   qrSlotSeconds: number;
-  /** Số giây vẫn nhận mã của chu kỳ trước, bù độ trễ mạng. */
+  /** Số giây vẫn nhận mã của chu kỳ trước, bù độ trễ mạng */
   qrGraceSeconds: number;
-  /** Từ lúc quét mã, sinh viên có bao nhiêu giây để xác thực khuôn mặt. */
+  /** Từ lúc quét mã, sinh viên có bao nhiêu giây để xác thực khuôn mặt */
   checkinTtlSeconds: number;
-  /** Độ giống tối thiểu (0 đến 1) để coi là cùng một người. Xem docs/khuon-mat.md. */
+  /** Độ giống tối thiểu (0 đến 1) để coi là cùng một người. Xem docs/khuon-mat.md */
   faceThreshold: number;
-  /** Khóa AES-256 mã hóa dữ liệu khuôn mặt trong cơ sở dữ liệu. */
+  /** Khóa AES-256 mã hóa dữ liệu khuôn mặt trong cơ sở dữ liệu */
   faceKey: Buffer;
-  /** Quét sau giờ bắt đầu bao nhiêu phút thì tính là trễ. */
+  /** Quét sau giờ bắt đầu bao nhiêu phút thì tính là trễ */
   lateAfterMinutes: number;
-  /** Mã giảng viên được có buổi mẫu khi không có lớp nào đang diễn ra. Trống là tắt. */
+  /** Mã giảng viên được có buổi mẫu khi không có lớp nào đang diễn ra. Trống là tắt */
   demoLecturer: string;
-  /** Tạo dữ liệu mẫu khi cơ sở dữ liệu còn trống. */
+  /** Tạo dữ liệu mẫu khi cơ sở dữ liệu còn trống */
   seedOnStart: boolean;
-  /** Mã ghép trang chiếu hết hạn sau bao nhiêu giây nếu chưa được ghép. */
+  /** Mã ghép trang chiếu hết hạn sau bao nhiêu giây nếu chưa được ghép */
   pairingTtlSeconds: number;
 }
 
@@ -50,7 +50,7 @@ function bool(name: string, fallback: boolean): boolean {
 }
 
 export function loadConfig(): AppConfig {
-  // Lịch học tính theo giờ Việt Nam, kể cả khi máy chạy server đặt múi giờ khác.
+  // Lịch học tính theo giờ Việt Nam, kể cả khi máy chạy server đặt múi giờ khác
   process.env.TZ ||= 'Asia/Ho_Chi_Minh';
   const jwtSecret = process.env.JWT_SECRET ?? '';
   if (jwtSecret.length < 16) {

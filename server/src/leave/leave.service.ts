@@ -11,7 +11,7 @@ import { ScheduleService } from '../schedule/schedule.service';
 
 const MAX_FILES = 3;
 const MAX_FILE_BYTES = 3 * 1024 * 1024;
-/** Ảnh gửi dạng base64 nên dài hơn bản gốc khoảng 4/3 lần. */
+/** Ảnh gửi dạng base64 nên dài hơn bản gốc khoảng 4/3 lần */
 export const MAX_LEAVE_BODY = Math.ceil(MAX_FILES * MAX_FILE_BYTES * 1.4);
 
 interface LeaveRow {
@@ -35,7 +35,7 @@ interface Image {
   data: Buffer;
 }
 
-/** Nhận loại ảnh theo các byte đầu, không tin tên hay loại do máy gửi khai. */
+/** Nhận loại ảnh theo các byte đầu, không tin tên hay loại do máy gửi khai */
 function mimeOf(b: Buffer): string | null {
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
   if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
@@ -47,7 +47,7 @@ function mimeOf(b: Buffer): string | null {
   return null;
 }
 
-/** Trường "images": tối đa 3 ảnh JPEG, PNG hoặc WebP, mã hóa base64. Có thể bỏ trống. */
+/** Trường "images": tối đa 3 ảnh JPEG, PNG hoặc WebP, mã hóa base64. Có thể bỏ trống */
 export function parseImages(body: unknown): Image[] {
   const raw = (body as Record<string, unknown> | undefined)?.images ?? [];
   if (!Array.isArray(raw) || raw.length > MAX_FILES) {
@@ -90,7 +90,7 @@ function toJson(r: LeaveRow) {
   };
 }
 
-/** Đơn xin nghỉ: sinh viên gửi cho giảng viên của buổi đó, duyệt xong thì ghi "có phép". */
+/** Đơn xin nghỉ: sinh viên gửi cho giảng viên của buổi đó, duyệt xong thì ghi "có phép" */
 @Injectable()
 export class LeaveService {
   constructor(
@@ -113,7 +113,7 @@ export class LeaveService {
     return this.db.one<LeaveRow>(`${SELECT} WHERE l.id = $1`, [id]);
   }
 
-  /** Đơn mà người này được xem: của chính mình, hoặc của lớp mình dạy. */
+  /** Đơn mà người này được xem: của chính mình, hoặc của lớp mình dạy */
   private async visible(user: UserRow, id: string): Promise<LeaveRow> {
     const r = await this.byId(id);
     if (!r || (r.student_id !== user.id && r.lecturer_id !== user.id)) {

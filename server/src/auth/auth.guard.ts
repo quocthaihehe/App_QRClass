@@ -15,9 +15,9 @@ export type Role = 'student' | 'lecturer';
 const ROLES_KEY = 'roles';
 const PUBLIC_KEY = 'public';
 
-/** Chỉ người có một trong các vai trò này mới gọi được. */
+/** Chỉ người có một trong các vai trò này mới gọi được */
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
-/** Không cần đăng nhập. */
+/** Không cần đăng nhập */
 export const Public = () => SetMetadata(PUBLIC_KEY, true);
 
 export interface AuthedRequest extends Request {
@@ -29,7 +29,7 @@ export const CurrentUser = createParamDecorator(
     ctx.switchToHttp().getRequest<AuthedRequest>().user,
 );
 
-/** Mã thiết bị app gửi kèm mỗi request trong header X-Device-Id. */
+/** Mã thiết bị app gửi kèm mỗi request trong header X-Device-Id */
 export const DeviceId = createParamDecorator((_: unknown, ctx: ExecutionContext): string | null => {
   const v = ctx.switchToHttp().getRequest<Request>().header('x-device-id');
   return v && v.length <= 128 ? v : null;

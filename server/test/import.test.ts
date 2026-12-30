@@ -20,7 +20,7 @@ const dir = mkdtempSync(join(tmpdir(), 'nhap-'));
 const TEMPLATE = join(__dirname, '..', '..', 'nhap-lop', 'mau-nhap-lop.xlsx');
 let seq = 0;
 
-/** Ghi file .xlsx tối thiểu: mỗi trang là một bảng chữ. */
+/** Ghi file .xlsx tối thiểu: mỗi trang là một bảng chữ */
 function workbook(sheets: Record<string, (string | number)[][]>): string {
   const names = Object.keys(sheets);
   const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -164,7 +164,7 @@ describe('Nhập vào hệ thống', () => {
     await login('2280609002', 'sai', 'may-2').expect(401);
     await login('gv900', saved.find((x) => x.role === 'lecturer')!.password).expect(200);
 
-    // Không ghi "Từ ngày" thì tính từ hôm nhập, không dựng ra các buổi trong quá khứ.
+    // Không ghi "Từ ngày" thì tính từ hôm nhập, không dựng ra các buổi trong quá khứ
     expect(await on(2026, 12, 30)).toEqual([]);
     expect(await on(2027, 1, 6)).toEqual(['CMP177-01-20270106-0900']);
     expect(await on(2027, 1, 27)).toEqual(['CMP177-01-20270127-0900']);

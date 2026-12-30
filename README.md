@@ -21,7 +21,7 @@ App Android điểm danh bằng mã QR và khuôn mặt, đồ án môn Lập tr
 
 | Phần | Dùng |
 | --- | --- |
-| App | Flutter, MVVM với Provider, go_router, Dio, Connectivity Plus |
+| App | Flutter, mô hình 3 lớp, Provider, go_router, Dio, Connectivity Plus |
 | Quét mã và khuôn mặt | mobile_scanner, camera, model LiteRT chạy trên điện thoại |
 | Server | NestJS, SQLite, JWT, WebSocket |
 
@@ -44,6 +44,8 @@ flutter pub get
 flutter run
 ```
 
+Dùng máy ảo trên Windows thì có thể chạy một lệnh `.\run-emulator.bat`: mở server, mở máy ảo rồi cài app.
+
 Máy ảo tự nối tới server trên cùng laptop. Điện thoại thật phải cùng WiFi, ở màn đăng nhập chọn "Đổi địa chỉ máy chủ" rồi nhập địa chỉ hiện ở cửa sổ server.
 
 **3. Trang chiếu mã QR:** mở `http://localhost:3000/present` trên laptop.
@@ -62,14 +64,24 @@ Dùng danh sách lớp thật: điền theo `nhap-lop/mau-nhap-lop.xlsx`, rồi 
 ## Cấu trúc
 
 ```
-lib/app/        khởi tạo app, điều hướng
-lib/core/       theme, widget dùng chung, mạng
-lib/data/       model, repository, gọi API
-lib/features/   mỗi màn hình một thư mục (view, viewmodel)
+lib/
+  main.dart     khởi tạo app
+  App.dart      giao diện chung, khai báo Repository và Service
+  Router.dart   đường dẫn của từng màn
+  Views/        mỗi màn hình một file
+  Components/   phần giao diện dùng lại
+  Services/     xử lý của từng chức năng
+  Repository/   gọi API, đổi JSON thành model
+  Models/       dữ liệu
+  Utils/        Parameter, định dạng, theme, mạng (Dio, Connectivity Plus), khuôn mặt
 server/         API NestJS
 test/           test của app
 docs/           tài liệu
 ```
+
+`Views`, `Components`, `Services` chia tiếp theo chức năng: `Auth`, `Home`, `Schedule`, `Leave`, `Attendance`, `Face`, `Profile`.
+
+Đường đi của dữ liệu: View → Service → Repository → ApiClient (Dio) → server. Muốn đọc một chức năng từ đầu tới cuối thì xem đơn nghỉ: `LeaveView.dart`, `LeaveService.dart`, `LeaveRepository.dart`, `LeaveModel.dart`.
 
 ## Kiểm tra
 
@@ -79,6 +91,47 @@ flutter test
 cd server && npm test
 ```
 
+## Yêu cầu của thầy và tình trạng
+
+Ghi lại từ buổi 6 (26/12/2026). Ai viết thêm code thì theo bảng này.
+
+| Thầy yêu cầu | Trong dự án | Tình trạng |
+| --- | --- | --- |
+| Code tường minh, ở mức kiến thức đã học, không lạm dụng AI, giải thích được từng phần | Viết lại theo khuôn bài mẫu của thầy. Mỗi người phải đọc hiểu phần mình | Từng người tự đọc |
+| Mô hình 3 lớp, giao diện không gọi thẳng API | View → Service → Repository → ApiClient | Xong |
+| Mọi API trả cùng khung `status`, `message`, `data` | Server bọc ở `server/src/common/response.ts`, có thêm `code` để biết loại lỗi. App đọc bằng `ApiResponse` | Xong |
+| Không try catch ở cả 3 lớp | Bắt lỗi mạng một chỗ ở `lib/Utils/Network/ApiClient.dart`, luôn trả `ApiResponse` | Xong |
+| Lỗi ở API phải ghi vào bảng log trong database | Bảng `error_logs`, ghi ở `server/src/common/errors.ts` | Xong |
+| Các API không phụ thuộc nhau thì gọi cùng lúc | Dùng `await (a(), b()).wait` | Xong |
+| Màn hình tự cập nhật khi dữ liệu về sau | `StatefulWidget` có `loadData()` và `setState`. Màn cập nhật liên tục thì Service là `ChangeNotifier` | Xong |
+| Xử lý mất mạng, chưa đăng nhập, không có quyền, không tìm thấy, lỗi server | Hiện câu báo của server, không có thì dùng câu mặc định ở `ApiClient` | Xong |
+| Không rải `??` khắp nơi | Model có giá trị mặc định. Từ 87 chỗ còn 25 dòng, nằm ở theme, camera, WebSocket và vài widget dùng chung | Xong phần lớn |
+
+Khác thầy: server dùng NestJS và SQLite, thầy dùng ASP.NET. Lỗi vẫn giữ mã HTTP 401, 403, 409, nội dung trả về thì theo khung chung.
+
+## Thay đổi ngày 30/12/2026
+
+**App và server phải lấy bản mới cùng lúc**, vì khung trả về của API đã đổi.
+
+- Dời `lib/app`, `lib/core`, `lib/data`, `lib/features` sang 6 thư mục ở mục Cấu trúc. Tên file viết như bài mẫu của thầy (`HomeView.dart`).
+- ViewModel cũ thành Service. Dữ liệu giả chuyển hết sang `test/support`, trong `lib` chỉ còn đường gọi server thật.
+- Lịch học, lịch sử, đơn nghỉ, hồ sơ, đăng ký khuôn mặt, duyệt đổi máy dùng `setState`. Trang chủ, quét mã, màn QR, danh sách trực tiếp dùng `ChangeNotifier` vì cập nhật liên tục.
+- Mọi API trả `{ status, message, code, data }`.
+- Thêm `run-emulator.bat`, làm theo file của Phúc ở nhánh dev5.
+
+Màu, chữ, bố cục, nhận diện khuôn mặt và cách hoạt động của WebSocket giữ nguyên.
+
+Nhánh còn dùng thư mục cũ sẽ bị xung đột khi gộp. Lấy bản này làm gốc rồi chép phần của mình sang.
+
+**Sau khi lấy code mới:** tắt server rồi chạy lại `.\run-server.bat`, sau đó `flutter pub get` và `flutter run`.
+
+**Khi viết code mới**
+
+- View chỉ gọi Service, không gọi thẳng Repository hay Dio.
+- `const`, `static`, `final` chỉ dùng ở chỗ bắt buộc: hằng số có tên, giá trị dùng chung cả app, biến của Widget. Biến trong hàm thì ghi rõ kiểu, ví dụ `String? note = ...`.
+- API không phụ thuộc nhau thì dùng `.wait`, API sau cần kết quả của API trước thì `await` lần lượt.
+- Chú thích ít, chỉ ghi chỗ cần giải thích, không kết thúc bằng dấu chấm.
+
 ## Giới hạn hiện tại
 
 - Chưa đổi được mật khẩu trong app.
@@ -87,6 +140,7 @@ cd server && npm test
 
 ## Tài liệu
 
+- [Quy tắc code của nhóm](docs/QUY_TAC_CODE.md), đọc trước khi viết code
 - [Đặc tả API](docs/api/openapi.yaml) và [bảng mã lỗi](docs/api/error-codes.md)
 - [Nhận diện khuôn mặt](docs/khuon-mat.md)
 - [Vận hành: buổi mẫu, nhập lớp, mã QR, đóng gói](docs/van-hanh.md)

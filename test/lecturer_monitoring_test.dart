@@ -1,278 +1,217 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:qrclass/Components/Face/FaceCapture.dart';
+import 'package:qrclass/Models/AttendanceModel.dart';
+import 'package:qrclass/Repository/AppRepositories.dart';
+import 'package:qrclass/Services/Attendance/AttendeesService.dart';
+import 'package:qrclass/Services/Attendance/SurpriseVerifyService.dart';
+import 'package:qrclass/Services/Leave/LeaveService.dart';
+import 'package:qrclass/Services/Schedule/HistoryService.dart';
+import 'package:qrclass/Utils/Theme/AppPalettes.dart';
+import 'package:qrclass/Utils/Theme/AppTheme.dart';
+import 'package:qrclass/Views/Attendance/AttendeesView.dart';
+import 'package:qrclass/Views/Attendance/SurpriseVerifyView.dart';
+import 'package:qrclass/Views/Leave/LeaveView.dart';
+import 'package:qrclass/Views/Schedule/HistoryView.dart';
 
-import 'package:qrclass/core/config/app_config.dart';
-import 'package:qrclass/core/network/network_status.dart';
-import 'package:qrclass/core/theme/app_palettes.dart';
-import 'package:qrclass/core/theme/app_theme.dart';
-import 'support/mock_app.dart';
-import 'support/mock_database.dart';
+import 'support/mock_face_capture.dart';
 import 'support/mock_repositories.dart';
 import 'support/mock_seed.dart';
-import 'package:qrclass/data/models/attendance_record.dart';
-import 'package:qrclass/data/models/class_session.dart';
-import 'package:qrclass/data/models/surprise_check.dart';
-import 'package:qrclass/data/repositories/repositories.dart';
-import 'package:qrclass/features/face/face_capture.dart';
-import 'package:qrclass/features/session_qr/view/attendees_screen.dart';
-import 'package:qrclass/features/session_qr/viewmodel/attendees_viewmodel.dart';
-import 'package:qrclass/features/surprise/view/surprise_verify_screen.dart';
-
-ClassSession _testSession() {
-  final now = DateTime.now();
-  return ClassSession(
-    id: 'MOB301-20261211-0900',
-    courseCode: 'MOB301',
-    courseName: 'Lập trình thiết bị di động',
-    room: 'A2-05.03',
-    lecturerId: MockSeed.lecturer.id,
-    lecturerName: MockSeed.lecturer.name,
-    start: now.subtract(const Duration(minutes: 5)),
-    end: now.add(const Duration(minutes: 85)),
-  );
-}
 
 void main() {
-  late SharedPreferences prefs;
-  late MockDatabase db;
-  late MockAttendanceRepository attendanceRepo;
-  late MockSurpriseCheckRepository surpriseRepo;
-  late MockScheduleRepository scheduleRepo;
-  late MockFaceRepository faceRepo;
+  late MockServer server;
+  late AppRepositories repositories;
+  late MockAttendanceRepository attendance;
 
-  setUp(() async {
-    SharedPreferences.setMockInitialValues({});
-    prefs = await SharedPreferences.getInstance();
-    db = MockDatabase.open(prefs);
-    attendanceRepo = MockAttendanceRepository(db);
-    surpriseRepo = MockSurpriseCheckRepository(db);
-    scheduleRepo = MockScheduleRepository(db);
-    faceRepo = MockFaceRepository(db);
+  setUp(() {
+    server = MockServer();
+    server.user = MockSeed.lecturer;
+    repositories = server.createRepositories();
+    attendance = repositories.attendance as MockAttendanceRepository;
   });
 
-  group('4.1 Bảng điểm danh trực tiếp (Stream / WebSocket)', () {
-    test('watchSession phát danh sách ban đầu và tự cập nhật khi có lượt quét mới', () async {
-      final session = _testSession();
-      await attendanceRepo.setOpen(session.id, true);
-
-      final emissions = <List<AttendanceRecord>>[];
-      final sub = attendanceRepo.watchSession(session.id).listen(emissions.add);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(emissions.length, 1);
-      expect(emissions.first, isEmpty);
-
-      await attendanceRepo.checkIn(
-        student: MockSeed.student,
-        pass: CheckInPass(
-          ticket: 'luot-1',
-          session: session,
-          expiresAt: DateTime.now().add(const Duration(seconds: 60)),
-        ),
-        face: const [],
+  AttendeesService createAttendees() => AttendeesService(
+        sessionId: server.session.id,
+        scheduleRepository: repositories.schedule,
+        attendanceRepository: repositories.attendance,
+        surpriseRepository: repositories.surprise,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      expect(emissions.length, 2);
-      expect(emissions.last.length, 1);
-      expect(emissions.last.first.studentId, MockSeed.student.id);
-      expect(emissions.last.first.status, AttendanceStatus.present);
+  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 30));
 
-      await sub.cancel();
+  group('Bảng điểm danh trực tiếp', () {
+    test('có lượt quét mới thì bảng tự cập nhật và tô viền sinh viên đó', () async {
+      final service = createAttendees();
+      await settle();
+      expect(service.rows.length, MockSeed.roster.length);
+      expect(service.attendedCount, 0);
+
+      attendance.record(MockSeed.student, AttendanceStatus.present);
+      await settle();
+      expect(service.attendedCount, 1);
+      expect(service.rows.first.isJustArrived, isTrue);
+      service.dispose();
     });
 
-    test('AttendeesViewModel lọc theo trạng thái và đếm chính xác', () async {
-      final session = _testSession();
-      await attendanceRepo.markManual(
-        session: session,
-        student: MockSeed.student,
-        status: AttendanceStatus.present,
-        editor: MockSeed.lecturer,
-      );
-      await attendanceRepo.markManual(
-        session: session,
-        student: MockSeed.classmates.first,
-        status: AttendanceStatus.excused,
-        editor: MockSeed.lecturer,
-      );
+    test('lọc theo trạng thái và đếm chính xác', () async {
+      attendance.record(MockSeed.student, AttendanceStatus.present);
+      attendance.record(MockSeed.classmates.first, AttendanceStatus.excused, manual: true);
+      final service = createAttendees();
+      await settle();
+      expect(service.count(AttendanceStatus.present), 1);
+      expect(service.count(AttendanceStatus.excused), 1);
+      expect(service.count(AttendanceStatus.absent), MockSeed.roster.length - 2);
+      expect(service.attendedCount, 1);
 
-      final vm = AttendeesViewModel(
-        sessionId: session.id,
-        lecturer: MockSeed.lecturer,
-        schedule: scheduleRepo,
-        attendance: attendanceRepo,
-        surpriseChecks: surpriseRepo,
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      service.setFilter(AttendanceStatus.excused);
+      expect(service.filteredRows.single.student.id, MockSeed.classmates.first.id);
+      service.setFilter(null);
+      expect(service.filteredRows.length, MockSeed.roster.length);
+      service.dispose();
+    });
 
-      expect(vm.onTimeCount, 1);
-      expect(vm.excusedCount, 1);
-      expect(vm.attendedCount, 1);
-      expect(vm.absentCount, MockSeed.roster.length - 2);
+    test('sửa tay thì ghi lại người sửa, mất mạng thì báo lỗi và giữ bảng cũ', () async {
+      final service = createAttendees();
+      await settle();
+      expect(await service.setStatus(MockSeed.student, AttendanceStatus.excused), '');
+      expect(service.rows.first.status, AttendanceStatus.excused);
+      expect(service.rows.first.record!.editedByName, MockSeed.lecturer.name);
 
-      vm.setFilter(AttendeeFilter.excused);
-      expect(vm.filteredRows.length, 1);
-      expect(vm.filteredRows.first.student.id, MockSeed.classmates.first.id);
-
-      vm.dispose();
+      server.offline = true;
+      expect(await service.sendSurpriseCheck(), 'Không có kết nối mạng');
+      await service.load();
+      expect(service.hasData, isTrue);
+      expect(service.loadError, 'Không có kết nối mạng');
+      expect(service.rows.length, MockSeed.roster.length);
+      service.dispose();
     });
   });
 
-  group('4.2 Sửa trạng thái nhanh & lưu lịch sử người sửa', () {
-    test('đổi trạng thái Có mặt / Vắng / Có phép ghi nhận người sửa, thời điểm và lưu bền vững', () async {
-      final session = _testSession();
-      final target = MockSeed.student;
+  group('Điểm danh bất ngờ 60 giây', () {
+    test('sinh viên xác thực thì giảng viên thấy ngay', () async {
+      final lecturer = createAttendees();
+      await settle();
+      await lecturer.sendSurpriseCheck();
+      expect(lecturer.isSurpriseActive, isTrue);
+      expect(lecturer.surpriseLeft.value, inInclusiveRange(58, 60));
 
-      final rec1 = await attendanceRepo.markManual(
-        session: session,
-        student: target,
-        status: AttendanceStatus.excused,
-        editor: MockSeed.lecturer,
+      server.user = MockSeed.student;
+      server.faceUsers.add(MockSeed.student.id);
+      final student = SurpriseVerifyService(
+        checkId: lecturer.surpriseCheck!.id,
+        user: MockSeed.student,
+        surpriseRepository: repositories.surprise,
+        faceRepository: repositories.face,
+        captureFace: (limit) async => [1],
       );
-      expect(rec1.status, AttendanceStatus.excused);
-      expect(rec1.manual, isTrue);
-      expect(rec1.editedById, MockSeed.lecturer.id);
-      expect(rec1.editedByName, MockSeed.lecturer.name);
-      expect(rec1.editedAt, isNotNull);
-
-      final rec2 = await attendanceRepo.markManual(
-        session: session,
-        student: target,
-        status: AttendanceStatus.absent,
-        editor: MockSeed.lecturer,
-      );
-      expect(rec2.status, AttendanceStatus.absent);
-      expect(rec2.editedByName, MockSeed.lecturer.name);
-
-      // Mở lại database từ SharedPreferences để kiểm tra persistence.
-      final reopened = MockDatabase.open(prefs);
-      final persisted = reopened.attendance.firstWhere(
-        (r) => r.sessionId == session.id && r.studentId == target.id,
-      );
-      expect(persisted.status, AttendanceStatus.absent);
-      expect(persisted.editedByName, MockSeed.lecturer.name);
-      expect(persisted.editedAt, isNotNull);
+      await settle();
+      expect(student.phase, SurpriseVerifyPhase.ready);
+      await student.verify();
+      expect(student.phase, SurpriseVerifyPhase.success);
+      await settle();
+      expect(lecturer.surpriseCheck!.verifiedCount, 1);
+      expect(lecturer.rows.first.isVerified, isTrue);
+      student.dispose();
+      lecturer.dispose();
     });
-  });
 
-  group('4.3 Điểm danh bất ngờ (60 giây)', () {
-    test('giảng viên gửi điểm danh bất ngờ, sinh viên xác thực mặt trong 60s thành công', () async {
-      final session = _testSession();
-      final emitted = <SurpriseCheck?>[];
-      final sub = surpriseRepo.watchSessionCheck(session.id).listen(emitted.add);
-
-      await faceRepo.register(MockSeed.student.id, const []);
-      final check = await surpriseRepo.trigger(
-        session: session,
-        lecturer: MockSeed.lecturer,
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-
-      expect(check.isActive(DateTime.now()), isTrue);
-      expect(check.secondsLeft(DateTime.now()), inInclusiveRange(58, 60));
-
-      final updated = await surpriseRepo.submitVerification(
+    test('hết giờ thì không xác thực được, chưa có khuôn mặt thì nhắc đăng ký', () async {
+      server.user = MockSeed.student;
+      final check = (await repositories.surprise.createCheck(server.session.id)).data!;
+      final student = SurpriseVerifyService(
         checkId: check.id,
-        student: MockSeed.student,
-        face: const [],
+        user: MockSeed.student,
+        surpriseRepository: repositories.surprise,
+        faceRepository: repositories.face,
+        captureFace: (limit) async => null,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await settle();
+      await student.verify();
+      expect(student.phase, SurpriseVerifyPhase.needFace);
+      student.dismissNeedFace();
+      expect(student.phase, SurpriseVerifyPhase.ready);
 
-      expect(updated.hasVerified(MockSeed.student.id), isTrue);
-      expect(emitted.last?.hasVerified(MockSeed.student.id), isTrue);
-
-      await sub.cancel();
-    });
-
-    test('xác thực sau khi hết 60 giây bị từ chối', () async {
-      final session = _testSession();
-      final check = await surpriseRepo.trigger(
-        session: session,
-        lecturer: MockSeed.lecturer,
-        durationSeconds: 0,
-      );
-
-      expect(
-        () => surpriseRepo.submitVerification(
-          checkId: check.id,
-          student: MockSeed.student,
-          face: const [],
-        ),
-        throwsA(isA<AttendanceException>()),
-      );
+      check.expiresAt = DateTime.now();
+      await student.verify();
+      expect(student.phase, SurpriseVerifyPhase.expired);
+      student.dispose();
     });
   });
 
-  group('Widget tests cho màn Giảng viên & Sinh viên', () {
+  group('Màn hình', () {
     Widget wrap(Widget child) {
       return MultiProvider(
         providers: [
-          Provider<AppConfig>.value(value: const AppConfig(apiBaseUrl: 'http://test')),
-          ChangeNotifierProvider<NetworkStatus>(create: (_) => NetworkStatus.alwaysOnline()),
-          Provider<ScheduleRepository>.value(value: scheduleRepo),
-          Provider<AttendanceRepository>.value(value: attendanceRepo),
-          Provider<SurpriseCheckRepository>.value(value: surpriseRepo),
-          Provider<FaceRepository>.value(value: faceRepo),
+          Provider.value(value: repositories.schedule),
+          Provider.value(value: repositories.attendance),
+          Provider.value(value: repositories.surprise),
+          Provider.value(value: repositories.face),
+          Provider.value(value: LeaveService(repositories.leave)),
+          Provider.value(value: HistoryService(repositories.attendance)),
           Provider<FaceCapture>.value(value: const MockFaceCapture()),
         ],
         child: MaterialApp(
           theme: buildAppTheme(AppPalettes.orange, Brightness.light),
-          home: child,
+          home: Scaffold(body: child),
         ),
       );
     }
 
-    testWidgets('AttendeesScreen mở sheet sửa nhanh Có mặt / Vắng / Có phép', (tester) async {
-      final session = _testSession();
-      await tester.pumpWidget(
-        wrap(AttendeesScreen(sessionId: session.id, lecturer: MockSeed.lecturer)),
-      );
+    testWidgets('bấm vào sinh viên để sửa trạng thái', (tester) async {
+      await tester.pumpWidget(wrap(AttendeesView(sessionId: server.session.id)));
       await tester.pumpAndSettle();
-
       expect(find.text('Bảng điểm danh trực tiếp'), findsOneWidget);
-      expect(find.text(MockSeed.student.name), findsOneWidget);
 
+      await tester.scrollUntilVisible(find.text(MockSeed.student.name), 200,
+          scrollable: find.byType(Scrollable).first);
       await tester.tap(find.text(MockSeed.student.name));
       await tester.pumpAndSettle();
-
       expect(find.text('Chạm để đổi trạng thái'), findsOneWidget);
-      expect(find.text('Có phép'), findsWidgets);
-
       await tester.tap(find.text('Có phép').last);
       await tester.pumpAndSettle();
-
-      final list = await attendanceRepo.forSession(session.id);
-      final edited = list.firstWhere((r) => r.studentId == MockSeed.student.id);
-      expect(edited.status, AttendanceStatus.excused);
-      expect(edited.editedByName, MockSeed.lecturer.name);
+      expect(server.records.single.status, AttendanceStatus.excused);
       expect(find.textContaining('Sửa bởi ${MockSeed.lecturer.name}'), findsOneWidget);
     });
 
-    testWidgets('SurpriseVerifyScreen cho phép sinh viên xác thực khuôn mặt trong 60s',
-        (tester) async {
-      final session = _testSession();
-      await faceRepo.register(MockSeed.student.id, const []);
-      final check = await surpriseRepo.trigger(
-        session: session,
-        lecturer: MockSeed.lecturer,
-      );
-
-      await tester.pumpWidget(
-        wrap(SurpriseVerifyScreen(checkId: check.id, user: MockSeed.student)),
-      );
+    testWidgets('sinh viên xác thực khuôn mặt trong 60 giây', (tester) async {
+      server.user = MockSeed.student;
+      server.faceUsers.add(MockSeed.student.id);
+      final check = (await repositories.surprise.createCheck(server.session.id)).data!;
+      await tester.pumpWidget(wrap(SurpriseVerifyView(checkId: check.id, user: MockSeed.student)));
       await tester.pumpAndSettle();
-
-      expect(find.text('Điểm danh bất ngờ'), findsOneWidget);
-      expect(find.text('Xác thực khuôn mặt ngay'), findsOneWidget);
-
       await tester.tap(find.text('Xác thực khuôn mặt ngay'));
-      await tester.pump(const Duration(milliseconds: 1400));
       await tester.pumpAndSettle();
-
       expect(find.text('Đã xác thực khuôn mặt'), findsOneWidget);
-      final reloaded = await surpriseRepo.byId(check.id);
-      expect(reloaded?.hasVerified(MockSeed.student.id), isTrue);
+    });
+
+    testWidgets('lịch sử: mất mạng thì báo lỗi, có mạng lại thì hiện từng buổi', (tester) async {
+      server.user = MockSeed.student;
+      attendance.record(MockSeed.student, AttendanceStatus.late);
+      server.offline = true;
+      await tester.pumpWidget(wrap(HistoryView()));
+      await tester.pumpAndSettle();
+      expect(find.text('Chưa tải được dữ liệu'), findsOneWidget);
+
+      server.offline = false;
+      await tester.tap(find.text('Thử lại'));
+      await tester.pumpAndSettle();
+      expect(find.text(server.session.courseName), findsOneWidget);
+      expect(find.text('Trễ'), findsOneWidget);
+    });
+
+    testWidgets('giảng viên duyệt đơn thì đơn chuyển sang mục đã xử lý', (tester) async {
+      await repositories.leave.createLeave(server.session.id, 'Bị ốm nặng', []);
+      await tester.pumpWidget(wrap(LeaveView(user: MockSeed.lecturer)));
+      await tester.pumpAndSettle();
+      expect(find.text('Chờ duyệt (1)'), findsOneWidget);
+      await tester.tap(find.text('Duyệt'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chờ duyệt (0)'), findsOneWidget);
+      expect(find.text('Không còn đơn chờ duyệt'), findsOneWidget);
+      await tester.tap(find.text('Đã xử lý'));
+      await tester.pumpAndSettle();
+      expect(find.text('Đã duyệt'), findsOneWidget);
     });
   });
 }

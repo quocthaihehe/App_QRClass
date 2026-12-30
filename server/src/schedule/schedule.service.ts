@@ -12,7 +12,7 @@ export interface ClassSession {
   lecturerName: string;
   start: Date;
   end: Date;
-  /** Buổi mẫu để thử, không tính vào số buổi. Xem DemoService. */
+  /** Buổi mẫu để thử, không tính vào số buổi. Xem DemoService */
   isDemo: boolean;
 }
 
@@ -29,12 +29,12 @@ interface SlotRow {
   to_day: string | null;
 }
 
-/** Mã môn trong mã buổi học dạng MÃMÔN-yyyyMMdd-HHmm. Mã môn có thể chứa dấu gạch. */
+/** Mã môn trong mã buổi học dạng MÃMÔN-yyyyMMdd-HHmm. Mã môn có thể chứa dấu gạch */
 export function courseOf(sessionId: string): string {
   return sessionId.replace(/-\d{8}-\d{4}$/, '');
 }
 
-/** Dòng lịch này có học vào ngày [d] không. */
+/** Dòng lịch này có học vào ngày [d] không */
 function appliesOn(r: SlotRow, d: Date): boolean {
   const day = dayText(d);
   return r.weekday === isoWeekday(d) && (!r.from_day || r.from_day <= day) && (!r.to_day || day <= r.to_day);
@@ -46,9 +46,9 @@ export function isOngoing(s: ClassSession, now: Date): boolean {
 
 /**
  * Buổi học không lưu thành bảng: được tính từ thời khóa biểu tuần (course_slots)
- * với id dạng MÃMÔN-yyyyMMdd-HHmm, giống cách bản mock trong app đang làm.
+ * với id dạng MÃMÔN-yyyyMMdd-HHmm
  * Riêng buổi mẫu thì nằm trong demo_sessions.
- * Trạng thái mở/đóng của từng buổi nằm trong bảng session_state.
+ * Trạng thái mở/đóng của từng buổi nằm trong bảng session_state
  */
 @Injectable()
 export class ScheduleService {
@@ -83,7 +83,7 @@ export class ScheduleService {
     return {
       id: `${slot.course_code}-${dayKey(day)}-${two(h)}${two(m)}`,
       courseCode: slot.course_code,
-      // Ghi thẳng vào tên để màn nào cũng thấy đây là buổi mẫu.
+      // Ghi thẳng vào tên để màn nào cũng thấy đây là buổi mẫu
       courseName: isDemo ? `Buổi mẫu: ${slot.course_name}` : slot.course_name,
       room: slot.room_code,
       lecturerId: slot.lecturer_id,
@@ -94,7 +94,7 @@ export class ScheduleService {
     };
   }
 
-  /** Các buổi mẫu đã tạo trong ngày. */
+  /** Các buổi mẫu đã tạo trong ngày */
   private async demoSessions(day: Date): Promise<ClassSession[]> {
     const rows = await this.db.query<SlotRow>(
       `SELECT d.course_code, c.name AS course_name, c.lecturer_id, u.name AS lecturer_name,
@@ -109,7 +109,7 @@ export class ScheduleService {
     return rows.map((r) => this.make(day, r.start_minute, r.duration_min, r, true));
   }
 
-  /** Tất cả buổi trong ngày [day], chưa lọc theo người dùng. */
+  /** Tất cả buổi trong ngày [day], chưa lọc theo người dùng */
   async forDay(day: Date): Promise<ClassSession[]> {
     const d = dateOnly(day);
     const rows = await this.slots();
@@ -121,7 +121,7 @@ export class ScheduleService {
     return out;
   }
 
-  /** Dựng lại buổi học từ id. Trả null nếu id sai định dạng hoặc không khớp lịch. */
+  /** Dựng lại buổi học từ id. Trả null nếu id sai định dạng hoặc không khớp lịch */
   async byId(id: string): Promise<ClassSession | null> {
     const m = /^([A-Z0-9][A-Z0-9_.-]*)-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/.exec(id);
     if (!m) return null;
@@ -138,7 +138,7 @@ export class ScheduleService {
     return (await this.demoSessions(day)).find((s) => s.id === id) ?? null;
   }
 
-  /** Các buổi trong khoảng [from, to] (tính cả hai đầu) mà người dùng có liên quan. */
+  /** Các buổi trong khoảng [from, to] (tính cả hai đầu) mà người dùng có liên quan */
   async forUser(
     user: { id: string; role: string },
     from: Date,

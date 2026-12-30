@@ -5,8 +5,7 @@ import { ScheduleService } from '../schedule/schedule.service';
 import { DbService } from './db.service';
 
 /**
- * Dữ liệu mẫu giống hệt bản mock trong app (lib/data/mock/mock_seed.dart),
- * để chuyển giữa Mock và API thì giao diện vẫn thấy cùng tài khoản, lịch và lịch sử.
+ * Dữ liệu mẫu, giống dữ liệu test của app (test/support/mock_seed.dart)
  */
 export const SEED_PASSWORD = '123456';
 const DEPT = 'Khoa Công nghệ thông tin';
@@ -101,7 +100,7 @@ export async function seedIfEmpty(db: DbService, schedule: ScheduleService): Pro
   });
   schedule.invalidateCache();
 
-  // Lịch sử 14 ngày, cùng quy tắc với MockDatabase._seed để số liệu hai bên khớp nhau.
+  // Lịch sử 14 ngày
   const now = new Date();
   const today = dateOnly(now);
   let n = 0;

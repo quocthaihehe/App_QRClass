@@ -1,92 +1,72 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:qrclass/core/errors/app_error.dart';
-import 'package:qrclass/core/network/network_status.dart';
-import 'package:qrclass/data/models/app_user.dart';
-import 'package:qrclass/data/models/attendance_record.dart';
-import 'package:qrclass/data/models/class_session.dart';
-import 'package:qrclass/data/repositories/repositories.dart';
-import 'package:qrclass/features/scan/viewmodel/scan_viewmodel.dart';
+import 'package:qrclass/Models/ApiResponse.dart';
+import 'package:qrclass/Models/AttendanceModel.dart';
+import 'package:qrclass/Models/CheckInPassModel.dart';
+import 'package:qrclass/Models/SessionModel.dart';
+import 'package:qrclass/Repository/AttendanceRepository.dart';
+import 'package:qrclass/Repository/ScheduleRepository.dart';
+import 'package:qrclass/Services/Attendance/ScanService.dart';
+import 'package:qrclass/Utils/ErrorCodes.dart';
+import 'package:qrclass/Utils/Network/NetworkStatus.dart';
 
 import 'support/mock_seed.dart';
 import 'support/qr_token_service.dart';
 
-final _session = ClassSession(
-  id: 'MOB301-20261222-0700',
-  courseCode: 'MOB301',
-  courseName: 'Lập trình thiết bị di động',
-  room: 'A2-05.03',
-  lecturerId: 'gv1',
-  lecturerName: 'Nguyễn Văn An',
-  start: DateTime(2026, 12, 22, 7),
-  end: DateTime(2026, 12, 22, 9, 30),
-);
+final SessionModel session = createSession(DateTime(2026, 12, 22, 7));
 
-class _Schedule implements ScheduleRepository {
+class FakeSchedule implements ScheduleRepository {
   @override
-  Future<ClassSession?> ongoing(AppUser user, DateTime now) async => _session;
+  Future<ApiResponse<SessionModel>> getOngoing(DateTime now) async =>
+      ApiResponse(status: true, data: session);
+
   @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Server giả: khuôn mặt đúng là [1].
-class _Attendance implements AttendanceRepository {
-  String? scanError;
+/// Server giả: khuôn mặt đúng là [1]
+class FakeAttendance implements AttendanceRepository {
+  String scanError = '';
   Duration life = const Duration(seconds: 60);
-  final calls = <String>[];
+  final List<String> calls = [];
 
   @override
-  Listenable get changes => ValueNotifier(0);
-
-  @override
-  Future<CheckInPass> scan({required AppUser student, required String token}) async {
+  Future<ApiResponse<CheckInPassModel>> scan(String token) async {
     calls.add('scan');
-    if (scanError != null) throw AttendanceException('', code: scanError!);
-    return CheckInPass(ticket: 't', session: _session, expiresAt: DateTime.now().add(life));
+    if (scanError != '') return ApiResponse(status: false, code: scanError, message: 'lỗi');
+    CheckInPassModel pass = CheckInPassModel();
+    pass.ticket = 't';
+    pass.session = session;
+    pass.expiresAt = DateTime.now().add(life);
+    return ApiResponse(status: true, data: pass);
   }
 
   @override
-  Future<AttendanceRecord> checkIn({
-    required AppUser student,
-    required CheckInPass pass,
-    required List<double> face,
-  }) async {
+  Future<ApiResponse<AttendanceModel>> checkIn(String ticket, List<double> face) async {
     calls.add('checkIn');
-    if (face.first != 1) throw const AttendanceException('', code: ErrorCodes.faceMismatch);
-    return AttendanceRecord(
-      id: 'a',
-      sessionId: _session.id,
-      studentId: student.id,
-      studentName: student.name,
-      courseCode: _session.courseCode,
-      courseName: _session.courseName,
-      room: _session.room,
-      sessionStart: _session.start,
-      checkedAt: _session.start,
-      status: AttendanceStatus.present,
-      manual: false,
-    );
+    if (face.first != 1) {
+      return ApiResponse(status: false, code: ErrorCodes.faceMismatch, message: 'lỗi');
+    }
+    return ApiResponse(status: true, data: AttendanceModel());
   }
 
   @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
-  late _Attendance server;
+  late FakeAttendance server;
   late List<List<double>?> faces;
+  final token = QrTokenService.issue(session.id, DateTime.now());
 
-  ScanViewModel build() => ScanViewModel(
-        user: MockSeed.student,
-        schedule: _Schedule(),
-        attendance: server,
-        network: NetworkStatus.alwaysOnline(),
-        captureFace: (_) async => faces.removeAt(0),
+  ScanService create() => ScanService(
+        scheduleRepository: FakeSchedule(),
+        attendanceRepository: server,
+        network: NetworkStatus(),
+        captureFace: (limit) async => faces.removeAt(0),
       );
-  final token = QrTokenService.issue(_session.id, DateTime.now());
 
   setUp(() {
-    server = _Attendance();
+    server = FakeAttendance();
     faces = [];
   });
 
@@ -94,26 +74,27 @@ void main() {
     faces = [
       [1]
     ];
-    final vm = build();
-    await vm.onScanned(token);
+    final service = create();
+    await service.onScanned(token);
     expect(server.calls, ['scan', 'checkIn']);
-    expect(vm.phase, ScanPhase.success);
+    expect(service.phase, ScanPhase.success);
   });
 
   test('mã hết hạn thì báo ngay, không mở camera khuôn mặt', () async {
     server.scanError = ErrorCodes.qrExpired;
-    final vm = build();
-    await vm.onScanned(token);
-    expect(vm.phase, ScanPhase.error);
-    expect(vm.errorCode, ErrorCodes.qrExpired);
+    final service = create();
+    await service.onScanned(token);
+    expect(service.phase, ScanPhase.error);
+    expect(service.errorCode, ErrorCodes.qrExpired);
+    expect(service.errorInfo.title, 'Mã đã hết hạn');
     expect(server.calls, ['scan']);
   });
 
   test('chưa đăng ký khuôn mặt thì yêu cầu đăng ký, không ghi nhận', () async {
     server.scanError = ErrorCodes.faceNotRegistered;
-    final vm = build();
-    await vm.onScanned(token);
-    expect(vm.phase, ScanPhase.needFace);
+    final service = create();
+    await service.onScanned(token);
+    expect(service.phase, ScanPhase.needFace);
     expect(server.calls, ['scan']);
   });
 
@@ -123,30 +104,47 @@ void main() {
       null,
       [1]
     ];
-    final vm = build();
-    await vm.onScanned(token);
-    expect(vm.errorCode, ErrorCodes.faceMismatch);
-    expect(vm.canRetryFace, isTrue);
-    await vm.retryFace();
-    expect(vm.errorCode, ErrorCodes.faceCancelled);
-    await vm.retryFace();
-    expect(vm.phase, ScanPhase.success);
+    final service = create();
+    await service.onScanned(token);
+    expect(service.errorCode, ErrorCodes.faceMismatch);
+    expect(service.canRetryFace, isTrue);
+    await service.retryFace();
+    expect(service.errorCode, ErrorCodes.faceCancelled);
+    await service.retryFace();
+    expect(service.phase, ScanPhase.success);
     expect(server.calls, ['scan', 'checkIn', 'checkIn']);
   });
 
   test('hết 60 giây thì phải quét lại mã', () async {
     server.life = Duration.zero;
     faces = [null];
-    final vm = build();
-    await vm.onScanned(token);
-    expect(vm.errorCode, ErrorCodes.checkinExpired);
-    expect(vm.canRetryFace, isFalse);
+    final service = create();
+    await service.onScanned(token);
+    expect(service.errorCode, ErrorCodes.checkinExpired);
+    expect(service.canRetryFace, isFalse);
   });
 
   test('mã lạ bị chặn ngay trên máy, không gửi lên server', () async {
-    final vm = build();
-    await vm.onScanned('https://example.com');
-    expect(vm.errorCode, ErrorCodes.qrInvalid);
+    final service = create();
+    await service.onScanned('https://example.com');
+    expect(service.errorCode, ErrorCodes.qrInvalid);
     expect(server.calls, isEmpty);
+  });
+
+  test('mất mạng thì báo ngay, bấm quét lại thì về lúc đầu', () async {
+    final network = NetworkStatus();
+    network.isOnline = false;
+    final service = ScanService(
+      scheduleRepository: FakeSchedule(),
+      attendanceRepository: server,
+      network: network,
+      captureFace: (limit) async => [1],
+    );
+    await service.onScanned(token);
+    expect(service.errorCode, ErrorCodes.networkOffline);
+    expect(server.calls, isEmpty);
+    service.reset();
+    expect(service.phase, ScanPhase.idle);
+    expect(service.errorCode, '');
   });
 }

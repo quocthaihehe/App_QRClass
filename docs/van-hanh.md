@@ -21,6 +21,10 @@ Làm trên máy chạy server, chỉ có trên Windows với `nhap-lop.bat` (má
 - Trước mỗi lần ghi, dữ liệu cũ được chép ra `server/data/truoc-khi-nhap-<ngày giờ>.db`. Muốn quay lại thì tắt server, xóa `qrclass.db`, `qrclass.db-wal`, `qrclass.db-shm` rồi đổi tên bản chép thành `qrclass.db`.
 - Danh sách lớp và file mật khẩu trong `nhap-lop/` đã bị chặn khỏi Git.
 
+## Xem lỗi của server
+
+Lỗi 500 được ghi vào bảng `error_logs` trong `server/data/qrclass.db`: lúc nào, gọi địa chỉ nào, ai gọi, lỗi gì. Mở file bằng DB Browser for SQLite rồi chọn bảng `error_logs` là xem được. Nội dung gửi lên không được ghi vì có mật khẩu và khuôn mặt.
+
 ## Cách hoạt động của mã QR
 
 Mã có dạng `QRC2|sessionId|slot|chữ ký`:

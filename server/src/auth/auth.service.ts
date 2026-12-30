@@ -29,10 +29,10 @@ export function userToJson(u: UserRow) {
   };
 }
 
-/** Băm sẵn để so sánh khi email không tồn tại, giữ thời gian phản hồi như nhau. */
+/** Băm sẵn để so sánh khi email không tồn tại, giữ thời gian phản hồi như nhau */
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
-/** Sai mật khẩu liên tiếp bao nhiêu lần thì khóa, và khóa trong bao lâu. */
+/** Sai mật khẩu liên tiếp bao nhiêu lần thì khóa, và khóa trong bao lâu */
 const MAX_PASSWORD_TRIES = 8;
 const PASSWORD_LOCK_MS = 60_000;
 
@@ -52,7 +52,7 @@ export class AuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  /** Đăng nhập được bằng email hoặc mã số. Mã số trùng nhau thì phải dùng email. */
+  /** Đăng nhập được bằng email hoặc mã số. Mã số trùng nhau thì phải dùng email */
   private async findByLogin(login: string): Promise<UserRow | null> {
     const text = login.trim();
     const byEmail = await this.db.one<UserRow>('SELECT * FROM users WHERE email = $1', [
@@ -69,7 +69,7 @@ export class AuthService {
 
   /**
    * Số lần sai theo từng cặp địa chỉ mạng và email, để người dò mật khẩu bị chặn
-   * mà không khóa luôn chủ tài khoản đang ở máy khác.
+   * mà không khóa luôn chủ tài khoản đang ở máy khác
    */
   private readonly failures = new Map<string, { count: number; until: number }>();
 
@@ -82,10 +82,10 @@ export class AuthService {
     const before = this.failures.get(key);
     const count = before && before.until > now ? before.count : 0;
     if (count >= MAX_PASSWORD_TRIES) throw new AppError(ErrorCode.AUTH_TOO_MANY_TRIES);
-    // Tính là sai trước khi so mật khẩu, để gửi dồn nhiều request cùng lúc cũng bị đếm đủ.
+    // Tính là sai trước khi so mật khẩu, để gửi dồn nhiều request cùng lúc cũng bị đếm đủ
     this.failures.set(key, { count: count + 1, until: now + PASSWORD_LOCK_MS });
     const user = await this.findByLogin(email);
-    // So sánh cả khi không có user để thời gian phản hồi không lộ email nào tồn tại.
+    // So sánh cả khi không có user để thời gian phản hồi không lộ email nào tồn tại
     const ok = await bcrypt.compare(
       password,
       user?.password_hash ?? DUMMY_HASH,
@@ -97,7 +97,7 @@ export class AuthService {
 
   /**
    * Đăng nhập. Sinh viên phải gửi mã thiết bị: lần đầu thì gắn tài khoản vào máy đó,
-   * các lần sau máy khác sẽ bị chặn cho tới khi giảng viên duyệt yêu cầu đổi máy.
+   * các lần sau máy khác sẽ bị chặn cho tới khi giảng viên duyệt yêu cầu đổi máy
    */
   async login(email: string, password: string, deviceId: string | null, ip = '') {
     const user = await this.checkPassword(email, password, ip);
@@ -136,7 +136,7 @@ export class AuthService {
     return user;
   }
 
-  /** Sinh viên bị chặn vì máy khác gửi yêu cầu đổi máy, xác thực bằng chính mật khẩu. */
+  /** Sinh viên bị chặn vì máy khác gửi yêu cầu đổi máy, xác thực bằng chính mật khẩu */
   async requestDeviceChange(email: string, password: string, deviceId: string, ip = '') {
     const user = await this.checkPassword(email, password, ip);
     if (user.role !== 'student') throw new AppError(ErrorCode.AUTH_FORBIDDEN);
@@ -163,7 +163,7 @@ export class AuthService {
     return { id: row!.id, status: row!.status };
   }
 
-  /** Giảng viên các môn mà chủ tài khoản này đang học. [email] có thể là mã số. */
+  /** Giảng viên các môn mà chủ tài khoản này đang học. [email] có thể là mã số */
   async lecturersOf(email: string): Promise<string[]> {
     const user = await this.findByLogin(email);
     const rows = await this.db.query<{ id: string }>(
@@ -176,7 +176,7 @@ export class AuthService {
     return rows.map((r) => r.id);
   }
 
-  /** Yêu cầu đổi máy của sinh viên học các môn do giảng viên này dạy. */
+  /** Yêu cầu đổi máy của sinh viên học các môn do giảng viên này dạy */
   async deviceChangesFor(lecturerId: string, status: string) {
     const rows = await this.db.query<
       DeviceChangeRow & { student_name: string; student_code: string }

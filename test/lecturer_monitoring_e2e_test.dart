@@ -2,15 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:qrclass/app/app.dart';
-import 'package:qrclass/core/theme/theme_controller.dart';
-import 'package:qrclass/core/widgets/nav_icons.dart';
-import 'package:qrclass/data/repositories/repositories.dart';
-import 'package:qrclass/features/profile/view/profile_screen.dart';
-import 'package:qrclass/features/session_qr/view/attendees_screen.dart';
+import 'package:qrclass/App.dart';
+import 'package:qrclass/Components/Common/NavIcon.dart';
+import 'package:qrclass/Models/AttendanceModel.dart';
+import 'package:qrclass/Repository/AppRepositories.dart';
+import 'package:qrclass/Utils/Theme/ThemeController.dart';
+import 'package:qrclass/Views/Attendance/AttendeesView.dart';
+import 'package:qrclass/Views/Profile/ProfileView.dart';
 
-import 'support/mock_app.dart';
-import 'support/mock_database.dart';
+import 'support/mock_face_capture.dart';
+import 'support/mock_repositories.dart';
 import 'support/mock_seed.dart';
 
 void main() {
@@ -24,14 +25,16 @@ void main() {
 
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final db = MockDatabase.open(prefs);
-    final theme = ThemeController(prefs);
-
-    final repos = mockRepositories(db);
-    await tester.pumpWidget(QRClassApp(theme: theme, repositories: repos));
+    final MockServer server = MockServer();
+    final AppRepositories repositories = server.createRepositories();
+    await tester.pumpWidget(QRClassApp(
+      theme: ThemeController(prefs),
+      repositories: repositories,
+      faceCapture: const MockFaceCapture(),
+    ));
     await tester.pumpAndSettle();
 
-    // 1. Đăng nhập tài khoản Giảng viên mẫu.
+    // 1. Đăng nhập tài khoản Giảng viên mẫu
     expect(find.text('Giảng viên'), findsOneWidget);
     await tester.tap(find.text('Giảng viên'));
     await tester.pump();
@@ -39,50 +42,41 @@ void main() {
     await tester.pump(const Duration(milliseconds: 550));
     await tester.pumpAndSettle();
 
-    // Trang chủ giảng viên hiển thị tên Nguyễn Văn An ("Chào An").
+    // Trang chủ giảng viên hiển thị tên Nguyễn Văn An ("Chào An")
     expect(find.text('Chào An'), findsOneWidget);
 
-    // 2. Mở tab QR của giảng viên (nút QR ở giữa thanh điều hướng).
+    // 2. Mở tab QR của giảng viên (nút QR ở giữa thanh điều hướng)
     await tester.tap(
       find.byWidgetPredicate((w) => w is NavIcon && w.kind == NavIconKind.qr),
     );
     await tester.pumpAndSettle();
     expect(find.text('Mã điểm danh'), findsOneWidget);
 
-    // Mở điểm danh QR nếu đang đóng.
+    // Mở điểm danh QR nếu đang đóng
     if (find.text('Mở điểm danh').evaluate().isNotEmpty) {
       await tester.tap(find.text('Mở điểm danh'));
       await tester.pumpAndSettle();
     }
 
-    // 3. Mở Bảng điểm danh trực tiếp.
+    // 3. Mở Bảng điểm danh trực tiếp
     await tester.tap(find.text('Bảng trực tiếp'));
     await tester.pumpAndSettle();
     expect(find.text('Bảng điểm danh trực tiếp'), findsOneWidget);
 
     final attendeesScrollable = find
         .descendant(
-          of: find.byType(AttendeesScreen),
+          of: find.byType(AttendeesView),
           matching: find.byType(Scrollable),
         )
         .first;
 
-    // Một sinh viên điểm danh từ điện thoại khác, bảng phải đổi theo.
-    final sessionId = tester.widget<AttendeesScreen>(find.byType(AttendeesScreen)).sessionId;
-    final classmate = MockSeed.classmates.first;
-    await repos.attendance.checkIn(
-      student: classmate,
-      pass: CheckInPass(
-        ticket: 'luot-1',
-        session: MockSeed.fromId(sessionId)!,
-        expiresAt: DateTime.now().add(const Duration(seconds: 60)),
-      ),
-      face: const [],
-    );
+    // Một sinh viên điểm danh từ điện thoại khác, bảng phải đổi theo
+    final attendance = repositories.attendance as MockAttendanceRepository;
+    attendance.record(MockSeed.classmates.first, AttendanceStatus.present);
     await tester.pumpAndSettle();
     expect(find.text('1/${MockSeed.roster.length} có mặt'), findsOneWidget);
 
-    // Sửa trạng thái cho sinh viên đầu danh sách (Nguyễn Quốc Thái).
+    // Sửa trạng thái cho sinh viên đầu danh sách (Nguyễn Quốc Thái)
     await tester.scrollUntilVisible(
       find.text(MockSeed.student.name),
       300,
@@ -94,12 +88,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Chạm để đổi trạng thái'), findsOneWidget);
 
-    // Chạm đổi sang "Có phép" và kiểm tra ghi nhận người sửa.
+    // Chạm đổi sang "Có phép" và kiểm tra ghi nhận người sửa
     await tester.tap(find.text('Có phép').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('Sửa bởi ${MockSeed.lecturer.name}'), findsOneWidget);
 
-    // 4. Giảng viên bấm gửi Điểm danh bất ngờ (60 giây).
+    // 4. Giảng viên bấm gửi Điểm danh bất ngờ (60 giây)
     await tester.scrollUntilVisible(
       find.text('Gửi giữa giờ (60s)'),
       -300,
@@ -111,7 +105,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Đang chờ sinh viên xác thực'), findsOneWidget);
 
-    // Quay lại màn trước, chuyển sang tab Hồ sơ (avatar chữ "VA") để đăng xuất.
+    // Quay lại màn trước, chuyển sang tab Hồ sơ (avatar chữ "VA") để đăng xuất
     await tester.scrollUntilVisible(
       find.byIcon(Icons.arrow_back_rounded),
       -300,
@@ -126,7 +120,7 @@ void main() {
 
     final profileScrollable = find
         .descendant(
-          of: find.byType(ProfileScreen),
+          of: find.byType(ProfileView),
           matching: find.byType(Scrollable),
         )
         .first;
@@ -140,7 +134,7 @@ void main() {
     await tester.tap(find.text('Đăng xuất'));
     await tester.pumpAndSettle();
 
-    // 5. Đăng nhập tài khoản Sinh viên (Nguyễn Quốc Thái) để nhận điểm danh bất ngờ.
+    // 5. Đăng nhập tài khoản Sinh viên (Nguyễn Quốc Thái) để nhận điểm danh bất ngờ
     await tester.tap(find.text('Sinh viên'));
     await tester.pump();
     await tester.tap(find.text('Đăng nhập'));
@@ -150,12 +144,12 @@ void main() {
     expect(find.text('Chào Thái'), findsOneWidget);
     expect(find.textContaining('Điểm danh bất ngờ'), findsOneWidget);
 
-    // Chạm banner để mở màn xác thực khuôn mặt 60s.
+    // Chạm banner để mở màn xác thực khuôn mặt 60s
     await tester.tap(find.text('Xác thực'));
     await tester.pumpAndSettle();
     expect(find.text('Điểm danh bất ngờ'), findsOneWidget);
 
-    // Chưa đăng ký khuôn mặt thì phải đăng ký trước, không bỏ qua được.
+    // Chưa đăng ký khuôn mặt thì phải đăng ký trước, không bỏ qua được
     await tester.tap(find.text('Xác thực khuôn mặt ngay'));
     await tester.pumpAndSettle();
     expect(find.text('Chưa đăng ký khuôn mặt'), findsOneWidget);

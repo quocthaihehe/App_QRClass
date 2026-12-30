@@ -22,7 +22,7 @@ interface CheckRow {
 
 /**
  * Điểm danh bất ngờ: giảng viên gửi giữa giờ, sinh viên có 60 giây để xác thực khuôn mặt.
- * Kết quả chỉ để giảng viên tham khảo, không tự đổi trạng thái điểm danh.
+ * Kết quả chỉ để giảng viên tham khảo, không tự đổi trạng thái điểm danh
  */
 @Injectable()
 export class SurpriseService {
@@ -34,7 +34,7 @@ export class SurpriseService {
     private readonly realtime: RealtimeService,
   ) {}
 
-  /** Sinh viên chỉ thấy lượt trả lời của chính mình. */
+  /** Sinh viên chỉ thấy lượt trả lời của chính mình */
   private async toJson(r: CheckRow, s: ClassSession, user: UserRow) {
     const responses = await this.db.query<{
       student_id: string;
@@ -56,7 +56,7 @@ export class SurpriseService {
       lecturerName: s.lecturerName,
       createdAt: r.created_at.toISOString(),
       durationSeconds: Math.round((r.expires_at.getTime() - r.created_at.getTime()) / 1000),
-      /** App tính giờ hết hạn theo đồng hồ của nó từ số này, nên máy lệch giờ cũng không sao. */
+      /** App tính giờ hết hạn theo đồng hồ của nó từ số này, nên máy lệch giờ cũng không sao */
       remainingMs: Math.max(0, r.expires_at.getTime() - Date.now()),
       responses: responses
         .filter((x) => user.role === 'lecturer' || x.student_id === user.id)
@@ -84,7 +84,7 @@ export class SurpriseService {
       throw new AppError(ErrorCode.VALIDATION_FAILED, 'Chỉ gửi được trong giờ học của buổi này.');
     }
     const row = await this.db.tx(async (c) => {
-      // Bấm hai lần liền nhau, hoặc bấm trên hai máy, thì vẫn là một lượt.
+      // Bấm hai lần liền nhau, hoặc bấm trên hai máy, thì vẫn là một lượt
       const running = await c.query<CheckRow>(
         'SELECT * FROM surprise_checks WHERE session_id = $1 AND expires_at > now()',
         [s.id],
@@ -155,7 +155,7 @@ export class SurpriseService {
     if (!deviceId) throw new AppError(ErrorCode.DEVICE_REQUIRED);
     if (user.device_id !== deviceId) throw new AppError(ErrorCode.DEVICE_MISMATCH);
     if (!(await this.faces.isRegistered(user.id))) throw new AppError(ErrorCode.FACE_NOT_REGISTERED);
-    // Đếm trước khi so khớp để gửi dồn cũng không vượt giới hạn.
+    // Đếm trước khi so khớp để gửi dồn cũng không vượt giới hạn
     const tries = await this.db.one<{ attempts: number }>(
       `INSERT INTO surprise_responses (check_id, student_id, attempts) VALUES ($1, $2, 1)
        ON CONFLICT (check_id, student_id) DO UPDATE SET attempts = attempts + 1

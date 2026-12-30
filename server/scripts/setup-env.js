@@ -1,4 +1,4 @@
-// Tạo server/.env ở lần chạy đầu, với các khóa ngẫu nhiên. Đã có .env thì chỉ thêm khóa còn thiếu.
+// Tạo server/.env ở lần chạy đầu, với các khóa ngẫu nhiên. Đã có .env thì chỉ thêm khóa còn thiếu
 const { randomBytes } = require('node:crypto');
 const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
