@@ -16,7 +16,6 @@ dependencies:
   qr_flutter: any
   crypto: any
   image_picker: any
-  path_provider: any
   # Bước 1-2: gọi API, theo dõi mạng, lưu token an toàn, quét QR bằng camera, WebSocket.
   dio: any
   connectivity_plus: any
