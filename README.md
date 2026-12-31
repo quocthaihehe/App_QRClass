@@ -1,107 +1,146 @@
 # QRClass
 
-Ứng dụng điểm danh trên Android cho môn Lập trình trên thiết bị di động. Giảng viên mở điểm danh và chiếu mã QR đổi mỗi 60 giây. Sinh viên quét mã, chụp khuôn mặt để xác minh rồi được ghi nhận có mặt. Sinh viên cũng gửi đơn xin nghỉ kèm ảnh minh chứng, giảng viên duyệt trong app.
+App Android điểm danh bằng mã QR và khuôn mặt, đồ án môn Lập trình trên thiết bị di động. Giảng viên chiếu mã QR đổi mỗi 20 giây. Sinh viên quét mã, xác thực khuôn mặt rồi mới được ghi có mặt.
 
-Dự án có hai phần: app Flutter (`lib/`) và máy chủ Java dùng SQLite (`backend/`, xem [backend/README.md](backend/README.md)).
+## Chức năng
+
+**Sinh viên**
+
+- Quét mã QR bằng camera, xác thực khuôn mặt trong 60 giây
+- Xem lịch học và lịch sử điểm danh
+- Gửi đơn xin nghỉ kèm ảnh minh chứng
+
+**Giảng viên**
+
+- Mở, đóng điểm danh và chiếu mã QR lên laptop
+- Xem danh sách có mặt cập nhật trực tiếp, sửa tay khi cần
+- Gửi điểm danh bất ngờ, sinh viên xác thực khuôn mặt trong 60 giây
+- Duyệt đơn nghỉ, yêu cầu đổi điện thoại và đổi khuôn mặt
+
+## Công nghệ
+
+| Phần | Dùng |
+| --- | --- |
+| App | Flutter, mô hình 3 lớp, Provider, go_router, Dio, Connectivity Plus |
+| Quét mã và khuôn mặt | mobile_scanner, camera, model LiteRT chạy trên điện thoại |
+| Server | NestJS, SQLite, JWT, WebSocket |
 
 ## Chạy dự án
 
-Cần có: Flutter (Dart SDK ^3.13.7), Java 17, Maven, Android Studio có một máy ảo.
+Cần Flutter (Dart 3.13.7 trở lên), Android Studio và Node.js 22.13 trở lên.
+
+**1. Server** (Windows)
 
 ```
-run-emulator.bat          mở máy chủ, máy ảo và app cùng lúc
+.\run-server.bat
 ```
 
-Hoặc chạy từng phần:
+Máy khác: `cd server && npm ci && npm run start:local`
+
+**2. App**
 
 ```
-run-backend.bat           mở máy chủ
-run-frontend.bat          cài app lên máy ảo hoặc điện thoại đang kết nối
+flutter pub get
+flutter run
 ```
 
-`run-frontend.bat` tự tìm cổng của máy chủ và truyền địa chỉ API vào app.
+Dùng máy ảo trên Windows thì có thể chạy một lệnh `.\run-emulator.bat`: mở server, mở máy ảo rồi cài app.
 
-## Tài khoản dùng thử
+Máy ảo tự nối tới server trên cùng laptop. Điện thoại thật phải cùng WiFi, ở màn đăng nhập chọn "Đổi địa chỉ máy chủ" rồi nhập địa chỉ hiện ở cửa sổ server.
 
-Mật khẩu chung là `123456`.
+**3. Trang chiếu mã QR:** mở `http://localhost:3000/present` trên laptop.
 
-| Vai trò | Email | Môn dạy |
+## Tài khoản mẫu
+
+| Vai trò | Email | Mật khẩu |
 | --- | --- | --- |
-| Sinh viên Nguyễn Quốc Thái | sv@qrclass.app | |
-| Giảng viên Nguyễn Văn An | gv@qrclass.app | Thiết bị di động, An toàn web, Mạng máy tính |
-| Giảng viên Trần Minh Khoa | gv2@qrclass.app | Cơ sở dữ liệu nâng cao |
-| Giảng viên Lê Thu Hà | gv3@qrclass.app | Tiếng Anh chuyên ngành |
+| Sinh viên | sv@qrclass.app | 123456 |
+| Giảng viên | gv@qrclass.app | 123456 |
 
-## Hệ thống đang làm gì
+Muốn có buổi học để thử bất cứ lúc nào, đặt `DEMO_LECTURER=GV0123` trong `server/.env` rồi chạy lại server.
 
-**Điểm danh bằng QR và khuôn mặt**
+Dùng danh sách lớp thật: điền theo `nhap-lop/mau-nhap-lop.xlsx`, rồi kéo file vào `nhap-lop.bat`.
 
-1. Sinh viên đăng ký khuôn mặt một lần trong app.
-2. Giảng viên đăng nhập, chọn buổi học và mở điểm danh. App hiện mã QR do máy chủ tạo và ký, đổi mỗi 60 giây.
-3. Sinh viên quét mã trong giờ học. Máy chủ kiểm tra mã rồi cấp một lượt quét dùng trong 3 phút.
-4. Sinh viên chụp khuôn mặt. Máy chủ so với khuôn mặt đã đăng ký, khớp thì mới ghi có mặt.
-
-Khuôn mặt là bắt buộc. Ai không dùng được thì giảng viên điểm danh tay. Muốn đổi khuôn mặt đã đăng ký, sinh viên gửi yêu cầu và giảng viên duyệt.
-
-**Đơn xin nghỉ**
-
-Sinh viên gửi đơn trước giờ học, kèm tối đa 3 ảnh minh chứng. Giảng viên của buổi học duyệt hoặc từ chối, có thể kèm lời nhắn.
-
-## Tình trạng 5 chức năng (28/12/2026)
-
-| Chức năng | Đã có | Chưa có hoặc chưa thử |
-| --- | --- | --- |
-| Mã QR đổi theo buổi | Chạy được trên máy ảo: đổi mỗi 60 giây, máy chủ ký và kiểm tra | |
-| Quét QR | Đã viết xong, camera mở được trên máy ảo | Chưa thử quét mã thật trên điện thoại. Chưa kiểm tra vị trí |
-| Đăng ký khuôn mặt | Đã viết xong, dữ liệu khuôn mặt được mã hóa | Chưa thử với khuôn mặt thật. Chưa có ai xác nhận lần đăng ký đầu |
-| Nhận diện khuôn mặt | Đã viết xong: so khớp một ảnh chụp khi điểm danh, lưu giờ vào | Chưa thử với khuôn mặt thật. Chưa có nhận diện liên tục, giờ ra, chống ảnh giả |
-| Đơn xin nghỉ | Chạy được trên máy ảo: gửi đơn, kèm ảnh, duyệt | |
-
-Lịch học và danh sách lớp còn là dữ liệu mẫu trong app. Tài khoản cũng là tài khoản mẫu, do máy chủ kiểm tra khi đăng nhập. Dự án chưa được thử trên điện thoại thật.
-
-## Dữ liệu lưu ở đâu
-
-Máy chủ dùng SQLite (không phải SQL Server), nên không cần cài thêm phần mềm cơ sở dữ liệu. Hai file sau được tự tạo khi chạy máy chủ lần đầu:
-
-- `backend/data/qrclass.db`: tài khoản, buổi học, điểm danh, khuôn mặt, đơn nghỉ và ảnh minh chứng.
-- `backend/data/face.key`: khóa để đọc dữ liệu khuôn mặt. Mất file này thì không dùng lại được khuôn mặt đã đăng ký.
-
-Thư mục `backend/data` không đưa lên Git, nên mỗi máy có dữ liệu riêng. Muốn giữ dữ liệu thì tắt máy chủ rồi sao lưu cả hai file.
-
-## Cấu trúc code
-
-App chia theo mô hình MVVM. Dữ liệu đi theo một chiều:
-
-```
-Màn hình (view)  ->  ViewModel  ->  Repository  ->  DemoApi  ->  máy chủ
-```
-
-- View chỉ vẽ giao diện và gọi ViewModel khi người dùng bấm.
-- ViewModel giữ dữ liệu của một màn hình, dữ liệu đổi thì gọi `notifyListeners()` để vẽ lại.
-- Repository lấy và gửi dữ liệu qua máy chủ, sửa xong thì gọi `DataNotifier.changed()` để các màn hình khác tải lại.
+## Cấu trúc
 
 ```
 lib/
-  main.dart            điểm bắt đầu
-  app/                 app.dart (đối tượng dùng chung), router.dart (danh sách màn hình)
-  core/                phần dùng chung: màu, chữ, nút, thẻ, định dạng ngày giờ
-  data/
-    models/            người dùng, buổi học, điểm danh, đơn nghỉ
-    mock/mock_seed.dart  tài khoản và thời khóa biểu mẫu
-    remote/demo_api.dart nơi duy nhất gọi máy chủ
-    repositories/      đăng nhập, lịch, điểm danh, đơn nghỉ, khuôn mặt
-  features/            mỗi chức năng một thư mục: auth, home, schedule, scan,
-                       session_qr, leave, history, face, profile, shell
+  main.dart     khởi tạo app
+  App.dart      giao diện chung, khai báo Repository và Service
+  Router.dart   đường dẫn của từng màn
+  Views/        mỗi màn hình một file
+  Components/   phần giao diện dùng lại
+  Services/     xử lý của từng chức năng
+  Repository/   gọi API, đổi JSON thành model
+  Models/       dữ liệu
+  Utils/        Parameter, định dạng, theme, mạng (Dio, Connectivity Plus), khuôn mặt
+server/         API NestJS
+test/           test của app
+docs/           tài liệu
 ```
 
-Muốn hiểu một chức năng, đọc từ màn hình đi vào. Ví dụ với điểm danh: `features/scan/view/scan_screen.dart`, `scan_viewmodel.dart`, `attendance_repository.dart`, rồi `CheckInApi.java` ở máy chủ.
+`Views`, `Components`, `Services` chia tiếp theo chức năng: `Auth`, `Home`, `Schedule`, `Leave`, `Attendance`, `Face`, `Profile`.
 
-## Kiểm thử
+Đường đi của dữ liệu: View → Service → Repository → ApiClient (Dio) → server. Muốn đọc một chức năng từ đầu tới cuối thì xem đơn nghỉ: `LeaveView.dart`, `LeaveService.dart`, `LeaveRepository.dart`, `LeaveModel.dart`.
+
+## Kiểm tra
 
 ```
 flutter analyze
 flutter test
-cd backend && mvn test
+cd server && npm test
 ```
 
-Nếu gặp lỗi Kotlin "different roots" khi dự án và pub cache nằm khác ổ đĩa, `android/gradle.properties` đã đặt `kotlin.incremental=false` để tránh lỗi này.
+## Yêu cầu của thầy và tình trạng
+
+Ghi lại từ buổi 6 (26/12/2026). Ai viết thêm code thì theo bảng này.
+
+| Thầy yêu cầu | Trong dự án | Tình trạng |
+| --- | --- | --- |
+| Code tường minh, ở mức kiến thức đã học, không lạm dụng AI, giải thích được từng phần | Viết lại theo khuôn bài mẫu của thầy. Mỗi người phải đọc hiểu phần mình | Từng người tự đọc |
+| Mô hình 3 lớp, giao diện không gọi thẳng API | View → Service → Repository → ApiClient | Xong |
+| Mọi API trả cùng khung `status`, `message`, `data` | Server bọc ở `server/src/common/response.ts`, có thêm `code` để biết loại lỗi. App đọc bằng `ApiResponse` | Xong |
+| Không try catch ở cả 3 lớp | Bắt lỗi mạng một chỗ ở `lib/Utils/Network/ApiClient.dart`, luôn trả `ApiResponse` | Xong |
+| Lỗi ở API phải ghi vào bảng log trong database | Bảng `error_logs`, ghi ở `server/src/common/errors.ts` | Xong |
+| Các API không phụ thuộc nhau thì gọi cùng lúc | Dùng `await (a(), b()).wait` | Xong |
+| Màn hình tự cập nhật khi dữ liệu về sau | `StatefulWidget` có `loadData()` và `setState`. Màn cập nhật liên tục thì Service là `ChangeNotifier` | Xong |
+| Xử lý mất mạng, chưa đăng nhập, không có quyền, không tìm thấy, lỗi server | Hiện câu báo của server, không có thì dùng câu mặc định ở `ApiClient` | Xong |
+| Không rải `??` khắp nơi | Model có giá trị mặc định. Từ 87 chỗ còn 25 dòng, nằm ở theme, camera, WebSocket và vài widget dùng chung | Xong phần lớn |
+
+Khác thầy: server dùng NestJS và SQLite, thầy dùng ASP.NET. Lỗi vẫn giữ mã HTTP 401, 403, 409, nội dung trả về thì theo khung chung.
+
+## Thay đổi ngày 30/12/2026
+
+**App và server phải lấy bản mới cùng lúc**, vì khung trả về của API đã đổi.
+
+- Dời `lib/app`, `lib/core`, `lib/data`, `lib/features` sang 6 thư mục ở mục Cấu trúc. Tên file viết như bài mẫu của thầy (`HomeView.dart`).
+- ViewModel cũ thành Service. Dữ liệu giả chuyển hết sang `test/support`, trong `lib` chỉ còn đường gọi server thật.
+- Lịch học, lịch sử, đơn nghỉ, hồ sơ, đăng ký khuôn mặt, duyệt đổi máy dùng `setState`. Trang chủ, quét mã, màn QR, danh sách trực tiếp dùng `ChangeNotifier` vì cập nhật liên tục.
+- Mọi API trả `{ status, message, code, data }`.
+- Thêm `run-emulator.bat`, làm theo file của Phúc ở nhánh dev5.
+
+Màu, chữ, bố cục, nhận diện khuôn mặt và cách hoạt động của WebSocket giữ nguyên.
+
+Nhánh còn dùng thư mục cũ sẽ bị xung đột khi gộp. Lấy bản này làm gốc rồi chép phần của mình sang.
+
+**Sau khi lấy code mới:** tắt server rồi chạy lại `.\run-server.bat`, sau đó `flutter pub get` và `flutter run`.
+
+**Khi viết code mới**
+
+- View chỉ gọi Service, không gọi thẳng Repository hay Dio.
+- `const`, `static`, `final` chỉ dùng ở chỗ bắt buộc: hằng số có tên, giá trị dùng chung cả app, biến của Widget. Biến trong hàm thì ghi rõ kiểu, ví dụ `String? note = ...`.
+- API không phụ thuộc nhau thì dùng `.wait`, API sau cần kết quả của API trước thì `await` lần lượt.
+- Chú thích ít, chỉ ghi chỗ cần giải thích, không kết thúc bằng dấu chấm.
+
+## Giới hạn hiện tại
+
+- Chưa đổi được mật khẩu trong app.
+- Điểm danh bất ngờ chỉ tới được điện thoại đang mở app.
+- Server chạy http trong mạng nội bộ.
+
+## Tài liệu
+
+- [Quy tắc code của nhóm](docs/QUY_TAC_CODE.md), đọc trước khi viết code
+- [Đặc tả API](docs/api/openapi.yaml) và [bảng mã lỗi](docs/api/error-codes.md)
+- [Nhận diện khuôn mặt](docs/khuon-mat.md)
+- [Vận hành: buổi mẫu, nhập lớp, mã QR, đóng gói](docs/van-hanh.md)

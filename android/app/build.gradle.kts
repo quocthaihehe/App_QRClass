@@ -1,14 +1,4 @@
-import java.awt.RenderingHints
-import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
-import java.util.Base64
-import javax.imageio.ImageIO
-import org.gradle.api.DefaultTask
-import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.file.RegularFileProperty
-import org.gradle.api.tasks.InputFile
-import org.gradle.api.tasks.OutputDirectory
-import org.gradle.api.tasks.TaskAction
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -16,8 +6,14 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Khóa ký bản phát hành nằm ngoài Git. Cách tạo: xem README, mục "Đóng gói bản phát hành".
+val releaseKey = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
 android {
-    namespace = "com.example.qrclass"
+    namespace = "com.qrclass.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -27,8 +23,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.qrclass"
+        // Tên gói trên Google Play, không đổi được sau khi phát hành.
+        applicationId = "com.qrclass.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -41,11 +37,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseKey.containsKey("storeFile")) {
+            create("release") {
+                storeFile = rootProject.file(releaseKey.getProperty("storeFile"))
+                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKey.getProperty("keyAlias")
+                keyPassword = releaseKey.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Chưa có key.properties thì ký bằng khóa debug: cài thử được, không đưa lên Google Play được.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Không rút gọn mã Java: phần này nhỏ, mà camera và model gọi qua tên lớp nên rút gọn
+            // có thể làm bản phát hành lỗi trong khi bản profile vẫn chạy.
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }
@@ -58,46 +68,4 @@ kotlin {
 
 flutter {
     source = "../.."
-}
-
-abstract class GenerateQrclassLauncher : DefaultTask() {
-    @get:InputFile
-    abstract val logoFile: RegularFileProperty
-
-    @get:OutputDirectory
-    abstract val outputDirectory: DirectoryProperty
-
-    @TaskAction
-    fun generate() {
-        val bytes = Base64.getDecoder().decode(logoFile.get().asFile.readText())
-        val source = ImageIO.read(ByteArrayInputStream(bytes))
-            ?: error("Không đọc được ảnh logo QRClass")
-        val sizes = mapOf("mdpi" to 48, "hdpi" to 72, "xhdpi" to 96,
-            "xxhdpi" to 144, "xxxhdpi" to 192)
-        for ((density, size) in sizes) {
-            val output = outputDirectory.get().file("mipmap-$density/qrclass_launcher.png").asFile
-            output.parentFile.mkdirs()
-            val icon = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
-            val graphics = icon.createGraphics()
-            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_BICUBIC)
-            graphics.drawImage(source, 0, 0, size, size, null)
-            graphics.dispose()
-            ImageIO.write(icon, "png", output)
-        }
-    }
-}
-
-androidComponents {
-    onVariants(selector().all()) { variant ->
-        val task = tasks.register<GenerateQrclassLauncher>(
-            "generate${variant.name.replaceFirstChar { it.uppercase() }}QrclassLauncher"
-        ) {
-            logoFile.set(file("../../assets/app_logo.b64"))
-            outputDirectory.set(layout.buildDirectory.dir("generated/qrclassLauncher/${variant.name}"))
-        }
-        variant.sources.res?.addGeneratedSourceDirectory(
-            task, GenerateQrclassLauncher::outputDirectory
-        )
-    }
 }

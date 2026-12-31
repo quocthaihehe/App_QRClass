@@ -31,7 +31,6 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
-/android/build/
 /coverage/
 
 # Symbolication related
@@ -47,13 +46,3 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
-
-# Local demo backend database and encryption key
-/backend/data/
-/backend/target/
-
-# Signing keys and local settings
-*.jks
-*.keystore
-key.properties
-local.properties

@@ -27,6 +27,15 @@ linter:
   # `// ignore_for_file: name_of_lint` syntax on the line or in the file
   # producing the lint.
   rules:
+    # Service giữ repository trong trường riêng (_scheduleRepository) nhưng nhận qua tham số
+    # có tên công khai (scheduleRepository). Tham số có tên không bắt đầu bằng "_" được,
+    # nên tắt gợi ý dùng this._scheduleRepository.
+    prefer_initializing_formals: false
+    # File đặt tên như thầy: HomeView.dart
+    file_names: false
+    # Chỉ dùng const và final ở chỗ bắt buộc, nên tắt hai gợi ý thêm chúng vào
+    prefer_const_constructors_in_immutables: false
+    prefer_final_fields: false
     # avoid_print: false  # Uncomment to disable the `avoid_print` rule
     # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
 

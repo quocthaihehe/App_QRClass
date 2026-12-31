@@ -1,0 +1,9 @@
+process.env.TZ = 'Asia/Ho_Chi_Minh';
+process.env.DATABASE_PATH = ':memory:';
+process.env.JWT_SECRET = 'test-secret-at-least-16-chars';
+process.env.QR_SLOT_SECONDS = '20';
+process.env.QR_GRACE_SECONDS = '5';
+process.env.DEMO_LECTURER = 'GV0123';
+process.env.SEED_ON_START = 'true';
+process.env.FACE_KEY = Buffer.alloc(32, 7).toString('base64url');
+process.env.FACE_THRESHOLD = '0.45';

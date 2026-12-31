@@ -2,14 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'app/app.dart';
-import 'core/theme/theme_controller.dart';
+import 'App.dart';
+import 'Repository/AppRepositories.dart';
+import 'Utils/Network/ServerSettings.dart';
+import 'Utils/Network/TokenStore.dart';
+import 'Utils/Parameter.dart';
+import 'Utils/Theme/ThemeController.dart';
 
-/// Điểm bắt đầu của app.
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized(); // chuẩn bị Flutter trước khi dùng các thư viện
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]); // khóa màn hình dọc
-  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge); // vẽ tràn ra cả thanh trạng thái
-  final prefs = await SharedPreferences.getInstance(); // nơi lưu cài đặt giao diện trên máy
-  runApp(QRClassApp(theme: ThemeController(prefs)));
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+
+  // Hai bộ nhớ không phụ thuộc nhau nên đọc cùng lúc
+  var (prefs, tokens) = await (SharedPreferences.getInstance(), TokenStore.open()).wait;
+  await startApp(prefs, tokens);
+}
+
+/// Chạy lại hàm này khi đổi địa chỉ máy chủ
+Future<void> startApp(SharedPreferences prefs, TokenStore tokens) async {
+  String? savedUrl = prefs.getString(ServerSettings.key);
+  if (savedUrl != null) {
+    Parameter.baseUrl = savedUrl;
+  }
+  runApp(QRClassApp(
+    key: UniqueKey(),
+    theme: ThemeController(prefs),
+    repositories: AppRepositories.create(tokens),
+    serverSettings: ServerSettings(prefs, onChanged: () => startApp(prefs, tokens)),
+  ));
 }
