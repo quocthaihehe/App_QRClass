@@ -7,10 +7,12 @@ import 'package:qrclass/Models/ChangeRequestModel.dart';
 import 'package:qrclass/Models/CheckInPassModel.dart';
 import 'package:qrclass/Models/FaceStatusModel.dart';
 import 'package:qrclass/Models/LeaveModel.dart';
+import 'package:qrclass/Models/PaperInfoModel.dart';
 import 'package:qrclass/Models/QrTicketModel.dart';
 import 'package:qrclass/Models/SessionCountModel.dart';
 import 'package:qrclass/Models/SessionModel.dart';
 import 'package:qrclass/Models/SurpriseCheckModel.dart';
+import 'package:qrclass/Models/TeachingLeaveModel.dart';
 import 'package:qrclass/Models/UserModel.dart';
 import 'package:qrclass/Repository/AppRepositories.dart';
 import 'package:qrclass/Repository/AttendanceRepository.dart';
@@ -19,6 +21,7 @@ import 'package:qrclass/Repository/FaceRepository.dart';
 import 'package:qrclass/Repository/LeaveRepository.dart';
 import 'package:qrclass/Repository/ScheduleRepository.dart';
 import 'package:qrclass/Repository/SurpriseRepository.dart';
+import 'package:qrclass/Repository/TeachingLeaveRepository.dart';
 import 'package:qrclass/Utils/Changes.dart';
 import 'package:qrclass/Utils/ErrorCodes.dart';
 import 'package:qrclass/Utils/Network/NetworkStatus.dart';
@@ -36,6 +39,7 @@ class MockServer extends Changes {
   Set<String> faceUsers = {};
   List<AttendanceModel> records = [];
   List<LeaveModel> leaves = [];
+  List<TeachingLeaveModel> teachingLeaves = [];
   List<SurpriseCheckModel> checks = [];
 
   /// Đặt true để mọi API báo lỗi như khi mất mạng
@@ -58,6 +62,7 @@ class MockServer extends Changes {
       attendance: MockAttendanceRepository(this),
       surprise: MockSurpriseRepository(this),
       leave: MockLeaveRepository(this),
+      teachingLeave: MockTeachingLeaveRepository(this),
       face: MockFaceRepository(this),
     );
   }
@@ -79,7 +84,7 @@ class MockAuthRepository implements AuthRepository {
     if (password != MockSeed.password) {
       return server.fail(ErrorCodes.authInvalidCredentials, 'Tài khoản hoặc mật khẩu chưa đúng.');
     }
-    server.user = email.startsWith('sinhvien') ? MockSeed.student : MockSeed.lecturer;
+    server.user = email.startsWith('sv') ? MockSeed.student : MockSeed.lecturer;
     server.ping();
     return server.ok(server.user!);
   }
@@ -323,10 +328,22 @@ class MockLeaveRepository implements LeaveRepository {
   Future<ApiResponse<List<LeaveModel>>> getLeaves() async => server.ok(List.of(server.leaves));
 
   @override
-  Future<ApiResponse> createLeave(String sessionId, String reason, List<String> images) async {
+  Future<ApiResponse> createLeave(
+    String sessionId,
+    String reason,
+    List<String> images,
+    PaperInfoModel info,
+  ) async {
     LeaveModel leave = LeaveModel();
     leave.id = 'leave_${server.leaves.length + 1}';
     leave.studentName = MockSeed.student.name;
+    leave.studentCode = MockSeed.student.code;
+    leave.department = MockSeed.student.department;
+    leave.lecturerName = MockSeed.lecturer.name;
+    leave.courseCode = server.session.courseCode;
+    leave.className = info.className;
+    leave.phone = info.phone;
+    leave.place = info.place;
     leave.courseName = server.session.courseName;
     leave.sessionStart = server.session.start;
     leave.reason = reason;
@@ -360,6 +377,59 @@ class MockLeaveRepository implements LeaveRepository {
 
   @override
   Future<ApiResponse<Uint8List>> getImage(String path) async => server.fail('NOT_FOUND', 'Không có ảnh');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class MockTeachingLeaveRepository implements TeachingLeaveRepository {
+  MockTeachingLeaveRepository(this.server);
+  final MockServer server;
+
+  @override
+  Changes get changes => server;
+
+  @override
+  Future<ApiResponse<List<TeachingLeaveModel>>> getLeaves() async =>
+      server.ok(List.of(server.teachingLeaves));
+
+  @override
+  Future<ApiResponse> createLeave(
+    String sessionId,
+    String reason,
+    DateTime makeupStart,
+    String makeupRoom,
+    PaperInfoModel info,
+  ) async {
+    if (server.offline) return server.ok(null);
+    TeachingLeaveModel leave = TeachingLeaveModel();
+    leave.id = 'teaching_${server.teachingLeaves.length + 1}';
+    leave.lecturerName = MockSeed.lecturer.name;
+    leave.lecturerCode = MockSeed.lecturer.code;
+    leave.department = MockSeed.lecturer.department;
+    leave.sessionId = sessionId;
+    leave.courseCode = server.session.courseCode;
+    leave.courseName = server.session.courseName;
+    leave.room = server.session.room;
+    leave.sessionStart = server.session.start;
+    leave.sessionEnd = server.session.end;
+    leave.makeupStart = makeupStart;
+    leave.makeupRoom = makeupRoom;
+    leave.reason = reason;
+    leave.phone = info.phone;
+    leave.place = info.place;
+    leave.createdAt = DateTime.now();
+    server.teachingLeaves.insert(0, leave);
+    server.ping();
+    return server.ok(null);
+  }
+
+  @override
+  Future<ApiResponse> deleteLeave(String id) async {
+    server.teachingLeaves.removeWhere((leave) => leave.id == id);
+    server.ping();
+    return server.ok(null);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

@@ -759,6 +759,16 @@ describe('Đơn nghỉ', () => {
       images: [JPEG.toString('base64')],
     }).expect(201);
     expect(made.body.data.status).toBe('pending');
+    // Đủ thông tin để in đơn; phần tự điền không gửi thì để trống
+    expect(made.body.data).toMatchObject({
+      studentCode: '2280601305',
+      department: 'Khoa Công nghệ thông tin',
+      lecturerName: s.lecturerName,
+      courseCode: s.courseCode,
+      className: '',
+      phone: '',
+      place: '',
+    });
     expect((await live.next('changed')).topic).toBe('leave');
     const twice = await send(sv6, { sessionId: s.id, reason: 'Gửi lại lần nữa' }).expect(409);
     expect(twice.body.code).toBe('LEAVE_EXISTS');
@@ -788,7 +798,10 @@ describe('Đơn nghỉ', () => {
     });
 
     // Rút đơn: chỉ khi còn chờ, và chỉ đơn của mình
-    const mine = await send(sv7, { sessionId: s.id, reason: 'Nhầm buổi rồi' }).expect(201);
+    const info = { className: '22DTHA1', phone: '0900000000', place: 'TP. Hồ Chí Minh' };
+    const mine = await send(sv7, { sessionId: s.id, reason: 'Nhầm buổi rồi', ...info }).expect(201);
+    expect(mine.body.data).toMatchObject(info);
+    await send(sv7, { sessionId: s.id, reason: 'Lớp quá dài', className: 'x'.repeat(31) }).expect(400);
     await request(http).delete(`/leaves/${mine.body.data.id}`).set('Authorization', `Bearer ${sv6}`).expect(404);
     await request(http).delete(`/leaves/${mine.body.data.id}`).set('Authorization', `Bearer ${sv7}`).expect(200);
     await request(http).delete(`/leaves/${again.body.data.id}`).set('Authorization', `Bearer ${sv6}`).expect(404);
@@ -813,6 +826,68 @@ describe('Đơn nghỉ', () => {
     const ended = list.find((x: Json) => Date.parse(x.end) < Date.now());
     const r = await api('post', '/leaves', sv7).send({ sessionId: ended.id, reason: 'Xin nghỉ bù' }).expect(409);
     expect(r.body.code).toBe('SESSION_ENDED');
+  });
+});
+
+describe('Đơn xin nghỉ dạy', () => {
+  const makeup = (days: number, hour: number) => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour).toISOString();
+  };
+
+  it('giảng viên tạo, xem và xóa đơn của mình', async () => {
+    const gv = await login('gv@qrclass.app');
+    const gv2 = await login('gv2@qrclass.app');
+    const sv7 = await login('sv7@qrclass.app', 'dev-sv7');
+    const s = await upcoming(gv, 'gv1');
+    const body = {
+      sessionId: s.id,
+      reason: 'Đi công tác',
+      makeupStart: makeup(20, 22),
+      makeupRoom: 'A1-02.01',
+      place: 'TP. Hồ Chí Minh',
+    };
+    const send = (token: string, change: Json = {}) =>
+      api('post', '/teaching-leaves', token).send({ ...body, ...change });
+
+    await send(sv7).expect(403);
+    await send(gv2).expect(404);
+    await send(gv, { reason: 'Ốm' }).expect(400);
+    await send(gv, { makeupStart: 'hôm nào đó' }).expect(400);
+    await send(gv, { makeupStart: makeup(-1, 8) }).expect(400);
+    await send(gv, { makeupRoom: '' }).expect(400);
+
+    const made = await send(gv).expect(201);
+    expect(made.body.data).toMatchObject({
+      lecturerCode: 'GV0123',
+      courseCode: s.courseCode,
+      sessionStart: s.start,
+      sessionEnd: s.end,
+      makeupStart: body.makeupStart,
+      phone: '',
+    });
+    expect((await send(gv).expect(409)).body.code).toBe('LEAVE_EXISTS');
+
+    expect((await api('get', '/teaching-leaves', gv).expect(200)).body.data).toHaveLength(1);
+    expect((await api('get', '/teaching-leaves', gv2).expect(200)).body.data).toHaveLength(0);
+    await api('get', '/teaching-leaves', sv7).expect(403);
+
+    const remove = (token: string) =>
+      request(http).delete(`/teaching-leaves/${made.body.data.id}`).set('Authorization', `Bearer ${token}`);
+    await remove(gv2).expect(404);
+    await remove(gv).expect(200);
+    await remove(gv).expect(404);
+  });
+
+  it('không cho dạy bù trùng giờ lớp khác', async () => {
+    const gv = await login('gv@qrclass.app');
+    const to = new Date(Date.now() + 10 * 86_400_000);
+    const list = (await api('get', `/sessions?from=${day(new Date())}&to=${day(to)}`, gv).expect(200)).body.data;
+    const next = list.filter((x: Json) => Date.parse(x.start) > Date.now());
+    const r = await api('post', '/teaching-leaves', gv)
+      .send({ sessionId: next[0].id, reason: 'Đi công tác', makeupStart: next[1].start, makeupRoom: 'A1' })
+      .expect(400);
+    expect(r.body.message).toContain('trùng');
   });
 });
 

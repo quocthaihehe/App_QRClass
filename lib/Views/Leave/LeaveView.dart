@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../Components/Common/AppCard.dart';
 import '../../Components/Common/EmptyState.dart';
 import '../../Components/Common/LoadErrorView.dart';
 import '../../Components/Common/NavScrollListener.dart';
@@ -99,7 +101,12 @@ class _LeaveView extends State<LeaveView> {
 
   Future<void> cancelClick(LeaveModel leave) async {
     if (busyId != '') return;
-    bool agreed = await showCancelDialog(context, leave);
+    bool agreed = await showCancelDialog(
+      context,
+      title: 'Rút đơn này?',
+      message: 'Đơn nghỉ môn ${leave.courseName} sẽ bị xóa, giảng viên không còn thấy nữa.',
+      action: 'Rút đơn',
+    );
     if (!agreed || !mounted) return;
     setState(() => busyId = leave.id);
     ApiResponse response = await leaveService.cancelLeave(leave.id);
@@ -132,6 +139,39 @@ class _LeaveView extends State<LeaveView> {
             SizedBox(width: 4),
             Text('Tạo đơn', style: AppText.body(14, c.onAccent, weight: FontWeight.w700)),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Lối vào đơn xin nghỉ dạy của chính giảng viên
+  Widget teachingLeaveButton() {
+    AppColors c = context.colors;
+    return Container(
+      margin: EdgeInsets.only(bottom: 16),
+      child: Pressable(
+        onTap: () => context.push('/teaching-leaves'),
+        child: AppCard(
+          child: Row(
+            children: [
+              Icon(Icons.description_outlined, color: c.accent),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Đơn xin nghỉ dạy của tôi',
+                      style: AppText.body(15, c.text, weight: FontWeight.w600),
+                    ),
+                    SizedBox(height: 2),
+                    Text('Tạo đơn, đăng ký dạy bù, in nộp Khoa', style: AppText.body(13, c.muted)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: c.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -184,6 +224,7 @@ class _LeaveView extends State<LeaveView> {
                 ],
               ),
               SizedBox(height: 16),
+              if (!isStudent) teachingLeaveButton(),
               if (!isStudent)
                 Container(
                   margin: EdgeInsets.only(bottom: 16),
@@ -204,6 +245,7 @@ class _LeaveView extends State<LeaveView> {
                     leave: items[i],
                     isStudent: isStudent,
                     busy: busyId == items[i].id,
+                    onView: () => context.push('/leave-document/${items[i].id}'),
                     onApprove: () => approveClick(items[i]),
                     onReject: () => rejectClick(items[i]),
                     onCancel: () => cancelClick(items[i]),

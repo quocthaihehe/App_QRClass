@@ -25,6 +25,17 @@ Làm trên máy chạy server, chỉ có trên Windows với `nhap-lop.bat` (má
 
 Lỗi 500 được ghi vào bảng `error_logs` trong `server/data/qrclass.db`: lúc nào, gọi địa chỉ nào, ai gọi, lỗi gì. Mở file bằng DB Browser for SQLite rồi chọn bảng `error_logs` là xem được. Nội dung gửi lên không được ghi vì có mật khẩu và khuôn mặt.
 
+## App tự tìm server
+
+1. Mở app, `ServerSearchView` gọi `ServerSettings.autoConnect()`.
+2. App gọi thử `/health` ở `127.0.0.1:3000` (cáp USB), địa chỉ dùng lần trước, `10.0.2.2:3000` (máy ảo). Địa chỉ nào trả lời đúng thì dùng.
+3. Không có thì `ServerFinder` gửi câu `QRCLASS_FIND` tới mọi máy trong WiFi bằng UDP, cổng 3001. Server (`server/src/discovery/discovery.ts`) trả `QRCLASS_SERVER:3000`, app lấy IP của máy vừa trả lời rồi gọi thử `/health` lần nữa.
+4. Chưa thấy thì 2 giây sau dò lại. Đang dùng mà không gọi được server thì app cũng dò lại, thấy địa chỉ mới mới chuyển.
+
+- Trong một WiFi chỉ nên mở một server. Có nhiều server thì app dùng máy trả lời trước.
+- Đổi `PORT` trong `server/.env` thì cáp USB và máy ảo không tự tìm được nữa, vì hai địa chỉ đó ghi sẵn cổng 3000.
+- Bản đóng gói có `API_BASE_URL` thì dùng đúng địa chỉ đó, không dò.
+
 ## Cách hoạt động của mã QR
 
 Mã có dạng `QRC2|sessionId|slot|chữ ký`:

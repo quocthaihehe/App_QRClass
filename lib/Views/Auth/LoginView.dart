@@ -15,8 +15,9 @@ import '../../Utils/Theme/AppColors.dart';
 import '../../Utils/Theme/AppTypography.dart';
 
 /// Tài khoản điền nhanh khi thử, bản phát hành không hiện
-const String quickStudent = 'sinhvien1@qrclass.app';
-const String quickLecturer = 'nguyenchitoan@qrclass.app';
+/// Phải trùng với tài khoản mẫu trong server/src/db/seed.ts
+const String quickStudent = 'sv@qrclass.app';
+const String quickLecturer = 'gv@qrclass.app';
 const String quickPassword = '123456';
 
 class LoginView extends StatefulWidget {

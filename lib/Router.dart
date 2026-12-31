@@ -13,7 +13,9 @@ import 'Views/Auth/LoginView.dart';
 import 'Views/Face/FaceView.dart';
 import 'Views/Home/HomeView.dart';
 import 'Views/Home/ShellView.dart';
+import 'Views/Leave/LeaveDocumentView.dart';
 import 'Views/Leave/LeaveView.dart';
+import 'Views/Leave/TeachingLeaveView.dart';
 import 'Views/Profile/DeviceChangesView.dart';
 import 'Views/Profile/ProfileView.dart';
 import 'Views/Schedule/HistoryView.dart';
@@ -57,6 +59,24 @@ GoRouter createRouter(AuthService authService) {
         path: '/device-changes',
         parentNavigatorKey: rootKey,
         builder: (context, state) => DeviceChangesView(),
+      ),
+      GoRoute(
+        path: '/leave-document/:id',
+        parentNavigatorKey: rootKey,
+        builder: (context, state) => LeaveDocumentView(leaveId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/teaching-leaves',
+        parentNavigatorKey: rootKey,
+        builder: (context, state) => TeachingLeaveView(),
+      ),
+      GoRoute(
+        path: '/teaching-leaves/:id/document',
+        parentNavigatorKey: rootKey,
+        builder: (context, state) => LeaveDocumentView(
+          leaveId: state.pathParameters['id']!,
+          isTeaching: true,
+        ),
       ),
       GoRoute(
         path: '/session/:id/attendees',

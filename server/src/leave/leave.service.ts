@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 
 import { AttendanceService } from '../attendance/attendance.service';
 import { UserRow } from '../auth/auth.service';
-import { AppError, ErrorCode } from '../common/errors';
+import { AppError, ErrorCode, optionalString } from '../common/errors';
 import { DbService } from '../db/db.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { ScheduleService } from '../schedule/schedule.service';
@@ -18,8 +18,12 @@ interface LeaveRow {
   id: string;
   student_id: string;
   student_name: string;
+  student_code: string;
+  department: string;
   lecturer_id: string;
+  lecturer_name: string;
   session_id: string;
+  course_code: string;
   course_name: string;
   session_start: Date;
   reason: string;
@@ -27,12 +31,30 @@ interface LeaveRow {
   note: string | null;
   created_at: Date;
   reviewed_at: Date | null;
+  class_name: string;
+  phone: string;
+  place: string;
   files: number;
 }
 
 interface Image {
   mime: string;
   data: Buffer;
+}
+
+/** Thông tin người viết tự điền để in trên đơn, được bỏ trống */
+export interface PaperInfo {
+  className: string;
+  phone: string;
+  place: string;
+}
+
+export function parsePaperInfo(body: unknown): PaperInfo {
+  return {
+    className: optionalString(body, 'className', 30),
+    phone: optionalString(body, 'phone', 20),
+    place: optionalString(body, 'place', 60),
+  };
 }
 
 /** Nhận loại ảnh theo các byte đầu, không tin tên hay loại do máy gửi khai */
@@ -65,25 +87,35 @@ export function parseImages(body: unknown): Image[] {
 }
 
 const SELECT = `
-  SELECT l.id, l.student_id, u.name AS student_name, c.lecturer_id, l.session_id, l.course_name,
+  SELECT l.id, l.student_id, u.name AS student_name, u.code AS student_code, u.department,
+         c.lecturer_id, g.name AS lecturer_name, l.session_id, l.course_code, l.course_name,
          l.session_start, l.reason, l.status, l.note, l.created_at, l.reviewed_at,
+         l.class_name, l.phone, l.place,
          (SELECT count(*) FROM leave_files f WHERE f.leave_id = l.id) AS files
     FROM leave_requests l
     JOIN users u ON u.id = l.student_id
-    JOIN courses c ON c.code = l.course_code`;
+    JOIN courses c ON c.code = l.course_code
+    JOIN users g ON g.id = c.lecturer_id`;
 
 function toJson(r: LeaveRow) {
   return {
     id: r.id,
     studentId: r.student_id,
     studentName: r.student_name,
+    studentCode: r.student_code,
+    department: r.department,
     lecturerId: r.lecturer_id,
+    lecturerName: r.lecturer_name,
     sessionId: r.session_id,
+    courseCode: r.course_code,
     courseName: r.course_name,
     sessionStart: r.session_start.toISOString(),
     reason: r.reason,
     status: r.status,
     note: r.note,
+    className: r.class_name,
+    phone: r.phone,
+    place: r.place,
     createdAt: r.created_at.toISOString(),
     reviewedAt: r.reviewed_at ? r.reviewed_at.toISOString() : null,
     attachments: Array.from({ length: r.files }, (_, i) => `/leaves/${r.id}/files/${i}`),
@@ -122,7 +154,7 @@ export class LeaveService {
     return r;
   }
 
-  async create(user: UserRow, sessionId: string, reason: string, images: Image[]) {
+  async create(user: UserRow, sessionId: string, reason: string, images: Image[], info: PaperInfo) {
     const s = await this.schedule.byId(sessionId);
     if (!s) throw new AppError(ErrorCode.SESSION_NOT_FOUND);
     if (!(await this.attendance.enrolled(user.id, s.courseCode))) {
@@ -144,9 +176,10 @@ export class LeaveService {
       if (active.rows.length > 0) throw new AppError(ErrorCode.LEAVE_EXISTS);
       await c.query(
         `INSERT INTO leave_requests (id, student_id, session_id, course_code, course_name,
-                                     session_start, reason, status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', now())`,
-        [id, user.id, s.id, s.courseCode, s.courseName, s.start, reason],
+                                     session_start, reason, class_name, phone, place, status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', now())`,
+        [id, user.id, s.id, s.courseCode, s.courseName, s.start, reason,
+          info.className, info.phone, info.place],
       );
       for (const [i, image] of images.entries()) {
         await c.query(

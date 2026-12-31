@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -9,7 +10,9 @@ import 'Repository/AppRepositories.dart';
 import 'Router.dart';
 import 'Services/Auth/AuthService.dart';
 import 'Services/Face/FaceService.dart';
+import 'Services/Leave/LeaveDocumentService.dart';
 import 'Services/Leave/LeaveService.dart';
+import 'Services/Leave/TeachingLeaveService.dart';
 import 'Services/Profile/DeviceChangesService.dart';
 import 'Services/Schedule/HistoryService.dart';
 import 'Services/Schedule/ScheduleService.dart';
@@ -119,6 +122,8 @@ class _QRClassApp extends State<QRClassApp> {
         Provider.value(value: ScheduleService(repositories.schedule, repositories.attendance)),
         Provider.value(value: HistoryService(repositories.attendance)),
         Provider.value(value: LeaveService(repositories.leave)),
+        Provider.value(value: TeachingLeaveService(repositories.teachingLeave)),
+        Provider.value(value: LeaveDocumentService()),
         Provider.value(value: FaceService(repositories.face)),
         Provider.value(value: DeviceChangesService(repositories.auth, repositories.face)),
       ],
@@ -130,6 +135,10 @@ class _QRClassApp extends State<QRClassApp> {
           theme: theme.light,
           darkTheme: theme.dark,
           themeMode: theme.mode,
+          // Bảng chọn ngày, chọn giờ hiện tiếng Việt
+          locale: Locale('vi'),
+          supportedLocales: [Locale('vi')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           themeAnimationStyle: AnimationStyle.noAnimation,
           builder: createFrame,
         ),

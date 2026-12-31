@@ -11,6 +11,7 @@ import 'FaceRepository.dart';
 import 'LeaveRepository.dart';
 import 'ScheduleRepository.dart';
 import 'SurpriseRepository.dart';
+import 'TeachingLeaveRepository.dart';
 
 class AppRepositories {
   NetworkStatus network;
@@ -19,8 +20,11 @@ class AppRepositories {
   AttendanceRepository attendance;
   SurpriseRepository surprise;
   LeaveRepository leave;
+  TeachingLeaveRepository teachingLeave;
   FaceRepository face;
 
+  // Giữ lại để main.dart gán việc cần làm khi mất server
+  ApiClient? apiClient;
   RealtimeClient? realtime;
   StreamSubscription? _subscription;
 
@@ -31,7 +35,9 @@ class AppRepositories {
     required this.attendance,
     required this.surprise,
     required this.leave,
+    required this.teachingLeave,
     required this.face,
+    this.apiClient,
     this.realtime,
   });
 
@@ -46,7 +52,9 @@ class AppRepositories {
       attendance: AttendanceRepository(apiClient, realtime),
       surprise: SurpriseRepository(apiClient),
       leave: LeaveRepository(apiClient),
+      teachingLeave: TeachingLeaveRepository(apiClient),
       face: FaceRepository(apiClient),
+      apiClient: apiClient,
       realtime: realtime,
     );
 

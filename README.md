@@ -44,9 +44,16 @@ flutter pub get
 flutter run
 ```
 
-Dùng máy ảo trên Windows thì có thể chạy một lệnh `.\run-emulator.bat`: mở server, mở máy ảo rồi cài app.
+Trên Windows có thể chạy một lệnh, file tự mở server rồi cài app:
 
-Máy ảo tự nối tới server trên cùng laptop. Điện thoại thật phải cùng WiFi, ở màn đăng nhập chọn "Đổi địa chỉ máy chủ" rồi nhập địa chỉ hiện ở cửa sổ server.
+| Chạy trên | Lệnh | Cần có |
+| --- | --- | --- |
+| Máy ảo | `.\run-emulator.bat` | Máy ảo đã tạo trong Android Studio |
+| Điện thoại thật | `.\run-phone.bat` | Bật "Gỡ lỗi USB", cắm cáp vào laptop |
+
+App tự tìm địa chỉ server lúc mở, không phải nhập IP. App thử lần lượt: cáp USB, địa chỉ dùng lần trước, máy ảo, rồi hỏi cả mạng WiFi. Rút cáp ra thì điện thoại và laptop phải chung WiFi. Lần đầu Windows hỏi về tường lửa thì cho phép Node.js.
+
+WiFi chặn các máy thấy nhau (hay gặp ở trường) thì cắm cáp USB, hoặc cho laptop bắt WiFi do điện thoại phát. Vẫn không được thì bấm "Nhập địa chỉ bằng tay".
 
 **3. Trang chiếu mã QR:** mở `http://localhost:3000/present` trên laptop.
 
@@ -82,6 +89,8 @@ docs/           tài liệu
 `Views`, `Components`, `Services` chia tiếp theo chức năng: `Auth`, `Home`, `Schedule`, `Leave`, `Attendance`, `Face`, `Profile`.
 
 Đường đi của dữ liệu: View → Service → Repository → ApiClient (Dio) → server. Muốn đọc một chức năng từ đầu tới cuối thì xem đơn nghỉ: `LeaveView.dart`, `LeaveService.dart`, `LeaveRepository.dart`, `LeaveModel.dart`.
+
+Hai loại đơn in ra giấy A4 (đơn xin phép nghỉ học, đơn xin nghỉ dạy và dạy bù) được trình bày trong `LeaveDocumentService.dart`, theo thể thức ở Phụ lục I Nghị định 30/2020/NĐ-CP. Đơn nghỉ dạy chỉ lưu để in nộp Khoa, không đổi lịch học.
 
 ## Kiểm tra
 

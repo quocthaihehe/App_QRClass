@@ -48,6 +48,9 @@ class AttendeesService extends LoadService {
 
   Map<String, DateTime> _highlightUntil = {};
 
+  /// Đã có danh sách đầu tiên chưa, có rồi mới biết ai là người vừa quét
+  bool _hasRecords = false;
+
   SurpriseCheckModel? surpriseCheck;
   ValueNotifier<int> surpriseLeft = ValueNotifier(0);
 
@@ -128,6 +131,7 @@ class AttendeesService extends LoadService {
     _students = response1.data!;
     isOpen = response2.data!;
     _records = response3.data!;
+    _hasRecords = true;
     lastSyncedAt = DateTime.now();
     _showSurpriseCheck(response4.data!.firstOrNull);
     loadSuccess();
@@ -185,11 +189,14 @@ class AttendeesService extends LoadService {
       if (record.isAttended) before.add(record.studentId);
     }
     for (AttendanceModel record in records) {
+      // Danh sách đầu tiên là người đã quét từ trước, không phải vừa quét
+      if (!_hasRecords) break;
       if (record.isAttended && !record.manual && !before.contains(record.studentId)) {
         _highlightUntil[record.studentId] = now.add(Duration(seconds: 6));
       }
     }
     _records = records;
+    _hasRecords = true;
     lastSyncedAt = now;
     _createRows();
     notify();

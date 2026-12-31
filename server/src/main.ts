@@ -2,19 +2,24 @@ import { networkInterfaces } from 'node:os';
 
 import { createApp } from './bootstrap';
 import { APP_CONFIG, AppConfig } from './config';
+import { startDiscovery } from './discovery/discovery';
 
 async function main(): Promise<void> {
   const app = await createApp();
   const config = app.get<AppConfig>(APP_CONFIG);
   await app.listen(config.port, '0.0.0.0');
+  // Bật phần trả lời để app tự tìm thấy server, không phải nhập IP
+  startDiscovery(config.port);
   const addresses = lanAddresses();
   const lines = [
     '',
     'QRClass server đang chạy.',
     `  Trang chiếu trên máy này:  http://localhost:${config.port}/present`,
-    `  Máy ảo Android nhập:       10.0.2.2:${config.port}`,
+    '  App trên máy ảo và điện thoại cùng WiFi tự tìm địa chỉ này, không cần nhập.',
+    '  Nếu WiFi chặn việc tự tìm thì nhập bằng tay:',
+    `  Máy ảo Android:            10.0.2.2:${config.port}`,
     ...addresses.map(
-      ({ name, address }) => `  Điện thoại nhập:           ${address}:${config.port}   (${name})`,
+      ({ name, address }) => `  Điện thoại:                ${address}:${config.port}   (${name})`,
     ),
     addresses.length === 0 ? '  Máy này chưa vào mạng nào nên điện thoại chưa kết nối được.' : '',
   ];

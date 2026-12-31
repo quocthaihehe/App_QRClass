@@ -183,3 +183,12 @@ export function requireString(body: unknown, field: string, maxLength = 256): st
   }
   return v.trim();
 }
+
+/** Giống requireString nhưng được bỏ trống, không gửi thì trả chuỗi rỗng */
+export function optionalString(body: unknown, field: string, maxLength: number): string {
+  const v = (body as Record<string, unknown> | undefined)?.[field] ?? '';
+  if (typeof v !== 'string' || v.length > maxLength) {
+    throw new AppError(ErrorCode.VALIDATION_FAILED, `Trường "${field}" chưa hợp lệ.`);
+  }
+  return v.trim();
+}

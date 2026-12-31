@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../Models/ApiResponse.dart';
 import '../Models/LeaveModel.dart';
+import '../Models/PaperInfoModel.dart';
 import '../Utils/Changes.dart';
 import '../Utils/Network/ApiClient.dart';
 import '../Utils/Parameter.dart';
@@ -26,10 +27,22 @@ class LeaveRepository {
   }
 
   /// [images] là nội dung ảnh dạng base64
-  Future<ApiResponse> createLeave(String sessionId, String reason, List<String> images) async {
+  Future<ApiResponse> createLeave(
+    String sessionId,
+    String reason,
+    List<String> images,
+    PaperInfoModel info,
+  ) async {
     ApiResponse response = await _apiClient.post(
       Parameter.leaves,
-      body: {'sessionId': sessionId, 'reason': reason, 'images': images},
+      body: {
+        'sessionId': sessionId,
+        'reason': reason,
+        'images': images,
+        'className': info.className,
+        'phone': info.phone,
+        'place': info.place,
+      },
       timeout: Duration(seconds: 60),
     );
     if (response.status) changes.ping();

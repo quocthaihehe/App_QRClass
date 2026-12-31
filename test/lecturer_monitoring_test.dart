@@ -6,6 +6,7 @@ import 'package:qrclass/Models/AttendanceModel.dart';
 import 'package:qrclass/Repository/AppRepositories.dart';
 import 'package:qrclass/Services/Attendance/AttendeesService.dart';
 import 'package:qrclass/Services/Attendance/SurpriseVerifyService.dart';
+import 'package:qrclass/Models/PaperInfoModel.dart';
 import 'package:qrclass/Services/Leave/LeaveService.dart';
 import 'package:qrclass/Services/Schedule/HistoryService.dart';
 import 'package:qrclass/Utils/Theme/AppPalettes.dart';
@@ -51,6 +52,20 @@ void main() {
       await settle();
       expect(service.attendedCount, 1);
       expect(service.rows.first.isJustArrived, isTrue);
+      service.dispose();
+    });
+
+    test('danh sách tải lần đầu thì không tô viền, người quét sau đó mới tô', () async {
+      // Đã quét từ trước, server gửi danh sách qua WebSocket trước khi app tải xong
+      attendance.record(MockSeed.student, AttendanceStatus.present);
+      final service = createAttendees();
+      await settle();
+      expect(service.attendedCount, 1);
+      expect(service.rows.first.isJustArrived, isFalse);
+
+      attendance.record(MockSeed.classmates.first, AttendanceStatus.present);
+      await settle();
+      expect(service.rows[1].isJustArrived, isTrue);
       service.dispose();
     });
 
@@ -201,7 +216,7 @@ void main() {
     });
 
     testWidgets('giảng viên duyệt đơn thì đơn chuyển sang mục đã xử lý', (tester) async {
-      await repositories.leave.createLeave(server.session.id, 'Bị ốm nặng', []);
+      await repositories.leave.createLeave(server.session.id, 'Bị ốm nặng', [], PaperInfoModel());
       await tester.pumpWidget(wrap(LeaveView(user: MockSeed.lecturer)));
       await tester.pumpAndSettle();
       expect(find.text('Chờ duyệt (1)'), findsOneWidget);

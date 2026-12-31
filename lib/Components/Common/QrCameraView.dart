@@ -64,6 +64,12 @@ class _QrCameraViewState extends State<QrCameraView> with WidgetsBindingObserver
     _sync();
   }
 
+  /// Người dùng vừa bấm từ chối quyền camera
+  bool get _permissionDenied {
+    MobileScannerException? error = _controller.value.error;
+    return error != null && error.errorCode == MobileScannerErrorCode.permissionDenied;
+  }
+
   bool get _shouldRun => widget.active && _rationaleSeen == true;
 
   void _sync() {
@@ -98,6 +104,9 @@ class _QrCameraViewState extends State<QrCameraView> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // Đóng hộp xin quyền cũng tính là quay lại app, tự mở lại camera ở đây sẽ xin quyền lặp mãi
+      // Đã từ chối thì chờ người dùng bấm "Thử lại"
+      if (_permissionDenied) return;
       _sync();
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       QrCameraView._releasing = _controller.stop().catchError((Object _) {});
@@ -169,6 +178,70 @@ class _QrCameraViewState extends State<QrCameraView> with WidgetsBindingObserver
   }
 }
 
+/// Phần chữ và nút nằm trong khung camera, dùng cho cả lúc xin phép và lúc báo lỗi
+class _CameraNotice extends StatelessWidget {
+  _CameraNotice({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.button,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final Widget button;
+
+  /// Biểu tượng, tiêu đề và lời giải thích
+  Widget content(double width) {
+    return SizedBox(
+      width: width,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: ScanColors.text, size: 40),
+          SizedBox(height: 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: AppText.display(20, ScanColors.text),
+          ),
+          SizedBox(height: 8),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: AppText.body(13, ScanColors.muted, height: 1.4),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.all(24),
+      child: Column(
+        children: [
+          // Khung vuông có chiều cao cố định, máy để cỡ chữ lớn thì thu phần chữ lại cho vừa
+          // Nút nằm ngoài phần thu nhỏ nên luôn hiện đủ và bấm được
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) => FittedBox(
+                fit: BoxFit.scaleDown,
+                child: content(box.maxWidth),
+              ),
+            ),
+          ),
+          SizedBox(height: 14),
+          button,
+        ],
+      ),
+    );
+  }
+}
+
+/// Lần đầu quét: giải thích vì sao cần camera rồi mới xin quyền
 class _Rationale extends StatelessWidget {
   _Rationale({required this.onAccept});
 
@@ -176,32 +249,21 @@ class _Rationale extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.all(24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.photo_camera_outlined, color: ScanColors.text, size: 40),
-          SizedBox(height: 14),
-          Text(
-            'Cho phép dùng camera',
-            textAlign: TextAlign.center,
-            style: AppText.display(20, ScanColors.text),
-          ),
-          SizedBox(height: 8),
-          Text(
-            'Camera chỉ dùng để đọc mã QR trên màn chiếu. App không chụp hay lưu ảnh nào ở bước này.',
-            textAlign: TextAlign.center,
-            style: AppText.body(13, ScanColors.muted, height: 1.4),
-          ),
-          SizedBox(height: 18),
-          AppButton(label: 'Bật camera', icon: Icons.qr_code_scanner_rounded, height: 46, onTap: onAccept),
-        ],
+    return _CameraNotice(
+      icon: Icons.photo_camera_outlined,
+      title: 'Cho phép dùng camera',
+      message: 'Camera chỉ dùng để đọc mã QR trên màn chiếu. App không chụp hay lưu ảnh nào ở bước này.',
+      button: AppButton(
+        label: 'Bật camera',
+        icon: Icons.qr_code_scanner_rounded,
+        height: 46,
+        onTap: onAccept,
       ),
     );
   }
 }
 
+/// Không mở được camera: bị từ chối quyền, hoặc camera đang bận
 class _CameraError extends StatelessWidget {
   _CameraError({required this.error, required this.onRetry});
 
@@ -210,34 +272,23 @@ class _CameraError extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    bool denied = error.errorCode == MobileScannerErrorCode.permissionDenied;
-    return Padding(
-      padding: EdgeInsets.all(24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            denied ? Icons.no_photography_outlined : Icons.videocam_off_outlined,
-            color: ScanColors.text,
-            size: 40,
-          ),
-          SizedBox(height: 14),
-          Text(
-            denied ? 'Chưa có quyền camera' : 'Không mở được camera',
-            textAlign: TextAlign.center,
-            style: AppText.display(20, ScanColors.text),
-          ),
-          SizedBox(height: 8),
-          Text(
-            denied
-                ? 'Vào Cài đặt > Ứng dụng > QRClass > Quyền, bật Camera rồi quay lại.'
-                : 'Camera đang bận hoặc máy không có camera sau.',
-            textAlign: TextAlign.center,
-            style: AppText.body(13, ScanColors.muted, height: 1.4),
-          ),
-          SizedBox(height: 18),
-          AppButton(label: 'Thử lại', height: 46, kind: AppButtonKind.secondary, onTap: onRetry),
-        ],
+    IconData icon = Icons.videocam_off_outlined;
+    String title = 'Không mở được camera';
+    String message = 'Camera đang bận hoặc máy không có camera sau.';
+    if (error.errorCode == MobileScannerErrorCode.permissionDenied) {
+      icon = Icons.no_photography_outlined;
+      title = 'Chưa có quyền camera';
+      message = 'Bật Camera ở Cài đặt > Ứng dụng > QRClass > Quyền rồi bấm "Thử lại".';
+    }
+    return _CameraNotice(
+      icon: icon,
+      title: title,
+      message: message,
+      button: AppButton(
+        label: 'Thử lại',
+        height: 46,
+        kind: AppButtonKind.secondary,
+        onTap: onRetry,
       ),
     );
   }

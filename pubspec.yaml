@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   cupertino_icons: ^1.0.8
   provider: any
   go_router: any
@@ -25,6 +27,9 @@ dependencies:
   mobile_scanner: any
   web_socket_channel: any
   wakelock_plus: any
+  # Tạo đơn khổ A4 dạng PDF, xem trước, in và chia sẻ
+  pdf: any
+  printing: any
 
 dev_dependencies:
   flutter_test:
@@ -35,6 +40,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/models/
+    - assets/fonts/don/
   # Bản rút gọn (Latin + tiếng Việt) của hai font mã nguồn mở, giấy phép OFL nằm cùng thư mục.
   fonts:
     - family: BricolageGrotesque

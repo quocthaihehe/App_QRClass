@@ -17,6 +17,9 @@ class ApiClient {
   /// Chạy khi hết phiên đăng nhập, gán trong AppRepositories
   void Function()? onSessionExpired;
 
+  /// Chạy khi không tới được server, gán trong main.dart để tự dò lại địa chỉ
+  void Function()? onServerLost;
+
   // 1. Cài đặt chung: địa chỉ server và thời gian chờ
   Dio dio = Dio(BaseOptions(
     baseUrl: Parameter.baseUrl,
@@ -124,6 +127,13 @@ class ApiClient {
 
   // 6. Server không trả lời: hết giờ chờ hoặc không kết nối được
   ApiResponse readNetworkError(DioException e) {
+    // Chỉ dò lại khi không nối được, server trả lời chậm thì địa chỉ vẫn đúng
+    bool cannotConnect = e.type == DioExceptionType.connectionError ||
+        e.type == DioExceptionType.connectionTimeout;
+    if (cannotConnect && onServerLost != null) {
+      onServerLost!();
+    }
+
     if (e.type == DioExceptionType.connectionError) {
       return ApiResponse(
         status: false,

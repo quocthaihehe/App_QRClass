@@ -8,6 +8,7 @@ import '../Common/AppButton.dart';
 import '../Common/AppCard.dart';
 import '../Common/StatusChip.dart';
 import 'EvidenceImage.dart';
+import 'ViewDocumentButton.dart';
 
 class LeaveCard extends StatelessWidget {
   LeaveCard({
@@ -15,6 +16,7 @@ class LeaveCard extends StatelessWidget {
     required this.leave,
     required this.isStudent,
     required this.busy,
+    required this.onView,
     required this.onApprove,
     required this.onReject,
     required this.onCancel,
@@ -23,6 +25,7 @@ class LeaveCard extends StatelessWidget {
   final LeaveModel leave;
   final bool isStudent;
   final bool busy;
+  final void Function() onView;
   final void Function() onApprove;
   final void Function() onReject;
   final void Function() onCancel;
@@ -132,11 +135,9 @@ class LeaveCard extends StatelessWidget {
           Text(leave.reason, style: AppText.body(14, c.text, height: 1.4)),
           if (leave.attachments.isNotEmpty) photoRow(context),
           if (!leave.isPending && leave.note != '') noteBox(c),
-          if (leave.isPending)
-            Container(
-              margin: EdgeInsets.only(top: 14),
-              child: isStudent ? studentButton() : lecturerButtons(),
-            ),
+          SizedBox(height: 4),
+          ViewDocumentButton(onTap: onView),
+          if (leave.isPending) isStudent ? studentButton() : lecturerButtons(),
         ],
       ),
     );

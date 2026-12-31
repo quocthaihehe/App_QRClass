@@ -18,11 +18,13 @@ import {
   LeaveController,
   ScheduleController,
   SurpriseController,
+  TeachingLeaveController,
 } from './controllers';
 import { DbService } from './db/db.service';
 import { DisplayService } from './display/display.service';
 import { FaceService } from './face/face.service';
 import { LeaveService } from './leave/leave.service';
+import { TeachingLeaveService } from './leave/teaching-leave.service';
 import { RealtimeService } from './realtime/realtime.service';
 import { ScheduleService } from './schedule/schedule.service';
 import { DemoService } from './schedule/demo.service';
@@ -44,6 +46,7 @@ const config: AppConfig = loadConfig();
     AttendanceController,
     FaceController,
     LeaveController,
+    TeachingLeaveController,
     SurpriseController,
     DisplayController,
   ],
@@ -61,6 +64,7 @@ const config: AppConfig = loadConfig();
     AttendanceService,
     DemoService,
     LeaveService,
+    TeachingLeaveService,
     SurpriseService,
     DisplayService,
   ],

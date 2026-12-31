@@ -9,6 +9,7 @@ import 'package:qrclass/Models/QrTicketModel.dart';
 import 'package:qrclass/Models/UserModel.dart';
 import 'package:qrclass/Repository/AttendanceRepository.dart';
 import 'package:qrclass/Repository/AuthRepository.dart';
+import 'package:qrclass/Models/LeaveModel.dart';
 import 'package:qrclass/Repository/LeaveRepository.dart';
 import 'package:qrclass/Repository/ScheduleRepository.dart';
 import 'package:qrclass/Services/Leave/LeaveService.dart';
@@ -359,6 +360,25 @@ void main() {
   });
 
   group('Đơn nghỉ', () {
+    test('server bản cũ chưa trả thông tin in đơn thì vẫn đọc được danh sách', () async {
+      final old = {
+        'id': 'lv_1',
+        'studentId': 'sv1',
+        'studentName': 'A',
+        'lecturerId': 'gv1',
+        'sessionId': 'MOB301-20261230-0700',
+        'courseName': 'Lập trình',
+        'sessionStart': '2026-12-30T00:00:00.000Z',
+        'reason': 'bị ốm nặng',
+        'status': 'pending',
+        'createdAt': '2026-12-29T00:00:00.000Z',
+      };
+      final client = createClient(FakeAdapter((_) => (200, good([old]))));
+      LeaveModel leave = (await LeaveRepository(client).getLeaves()).data!.single;
+      expect(leave.reason, 'bị ốm nặng');
+      expect(leave.studentCode, '');
+    });
+
     test('kiểm tra form trước khi gửi', () {
       final service = LeaveService(LeaveRepository(createClient(FakeAdapter((_) => (200, good(null))))));
       final selected = createSession(DateTime(2026, 12, 30, 7));

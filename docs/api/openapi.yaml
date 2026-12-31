@@ -438,6 +438,9 @@ paths:
                   maxItems: 3
                   description: Ảnh JPEG, PNG hoặc WebP mã hóa base64, mỗi ảnh tối đa 3 MB
                   items: { type: string }
+                className: { type: string, maxLength: 30, description: Lớp in trên đơn }
+                phone: { type: string, maxLength: 20 }
+                place: { type: string, maxLength: 60, description: Nơi làm đơn }
       responses:
         '201':
           description: OK
@@ -488,6 +491,50 @@ paths:
               required: [note]
               properties:
                 note: { type: string, maxLength: 300 }
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /teaching-leaves:
+    get:
+      tags: [Đơn xin nghỉ dạy]
+      summary: Các đơn xin nghỉ dạy của giảng viên đang đăng nhập
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/TeachingLeave' } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Đơn xin nghỉ dạy]
+      summary: Tạo đơn (giảng viên). Chỉ lưu để in, không đổi lịch học
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, reason, makeupStart, makeupRoom]
+              properties:
+                sessionId: { type: string }
+                reason: { type: string, minLength: 5, maxLength: 500 }
+                makeupStart: { type: string, format: date-time, description: Dạy bù dài bằng buổi nghỉ }
+                makeupRoom: { type: string, maxLength: 30 }
+                phone: { type: string, maxLength: 20 }
+                place: { type: string, maxLength: 60, description: Nơi làm đơn }
+      responses:
+        '201':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeachingLeave' }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /teaching-leaves/{id}:
+    delete:
+      tags: [Đơn xin nghỉ dạy]
+      summary: Xóa đơn của mình
+      parameters: [{ $ref: '#/components/parameters/Id' }]
       responses:
         '200': { description: OK }
         '404': { $ref: '#/components/responses/Error' }
@@ -780,8 +827,15 @@ components:
         id: { type: string }
         studentId: { type: string }
         studentName: { type: string }
+        studentCode: { type: string }
+        department: { type: string }
+        className: { type: string }
+        phone: { type: string }
+        place: { type: string }
         lecturerId: { type: string }
+        lecturerName: { type: string }
         sessionId: { type: string }
+        courseCode: { type: string }
         courseName: { type: string }
         sessionStart: { type: string, format: date-time }
         reason: { type: string }
@@ -790,6 +844,25 @@ components:
         createdAt: { type: string, format: date-time }
         reviewedAt: { type: string, format: date-time, nullable: true }
         attachments: { type: array, items: { type: string }, description: Đường dẫn ảnh trên server }
+    TeachingLeave:
+      type: object
+      properties:
+        id: { type: string }
+        lecturerName: { type: string }
+        lecturerCode: { type: string }
+        department: { type: string }
+        sessionId: { type: string }
+        courseCode: { type: string }
+        courseName: { type: string }
+        room: { type: string }
+        sessionStart: { type: string, format: date-time }
+        sessionEnd: { type: string, format: date-time }
+        makeupStart: { type: string, format: date-time }
+        makeupRoom: { type: string }
+        reason: { type: string }
+        phone: { type: string }
+        place: { type: string }
+        createdAt: { type: string, format: date-time }
     SurpriseCheck:
       type: object
       properties:

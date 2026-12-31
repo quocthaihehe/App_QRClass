@@ -59,7 +59,7 @@ class _ServerSheet extends State<ServerSheet> {
           Text('Địa chỉ máy chủ', style: AppText.display(22, c.text)),
           SizedBox(height: 6),
           Text(
-            'Nhập địa chỉ hiện ở cửa sổ server trên laptop. Điện thoại và laptop phải chung một WiFi.',
+            'App tự tìm máy chủ. Chỉ nhập khi WiFi chặn việc tìm: chép địa chỉ hiện ở cửa sổ server trên laptop.',
             style: AppText.body(14, c.muted, height: 1.4),
           ),
           SizedBox(height: 16),

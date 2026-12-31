@@ -28,7 +28,8 @@ import {
 import { addDays, parseDay } from './common/time';
 import { DisplayService } from './display/display.service';
 import { FaceService, parseFace } from './face/face.service';
-import { LeaveService, parseImages } from './leave/leave.service';
+import { LeaveService, parseImages, parsePaperInfo } from './leave/leave.service';
+import { TeachingLeaveService, parseTeachingLeave } from './leave/teaching-leave.service';
 import { RealtimeService } from './realtime/realtime.service';
 import { ScheduleService, sessionToJson } from './schedule/schedule.service';
 import { DemoService } from './schedule/demo.service';
@@ -303,6 +304,7 @@ export class LeaveController {
       requireString(body, 'sessionId', 64),
       requireString(body, 'reason', 500),
       parseImages(body),
+      parsePaperInfo(body),
     );
   }
 
@@ -336,6 +338,32 @@ export class LeaveController {
   @HttpCode(200)
   reject(@CurrentUser() user: UserRow, @Param('id') id: string, @Body() body: unknown) {
     return this.leaves.review(user, id, false, requireString(body, 'note', 300));
+  }
+}
+
+/** Đơn xin nghỉ dạy và dạy bù, mỗi giảng viên chỉ thấy đơn của mình */
+@Controller()
+export class TeachingLeaveController {
+  constructor(private readonly teachingLeaves: TeachingLeaveService) {}
+
+  @Roles('lecturer')
+  @Get('teaching-leaves')
+  list(@CurrentUser() user: UserRow) {
+    return this.teachingLeaves.listFor(user);
+  }
+
+  @Roles('lecturer')
+  @Post('teaching-leaves')
+  @HttpCode(201)
+  create(@CurrentUser() user: UserRow, @Body() body: unknown) {
+    return this.teachingLeaves.create(user, parseTeachingLeave(body));
+  }
+
+  @Roles('lecturer')
+  @Delete('teaching-leaves/:id')
+  @HttpCode(200)
+  remove(@CurrentUser() user: UserRow, @Param('id') id: string) {
+    return this.teachingLeaves.remove(user, id);
   }
 }
 

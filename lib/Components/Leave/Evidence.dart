@@ -131,10 +131,13 @@ class EvidencePicker extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text('Ảnh minh chứng', style: AppText.body(14, c.text, weight: FontWeight.w600)),
+            Expanded(
+              child: Text(
+                'Ảnh minh chứng (không bắt buộc)',
+                style: AppText.body(14, c.text, weight: FontWeight.w600),
+              ),
+            ),
             SizedBox(width: 8),
-            Text('không bắt buộc', style: AppText.body(12, c.muted)),
-            Spacer(),
             Text('${paths.length}/$maxEvidence', style: AppText.mono(12, c.muted)),
           ],
         ),

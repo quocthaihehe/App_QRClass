@@ -220,4 +220,48 @@ export const MIGRATIONS: string[] = [
     detail     TEXT
   );
   `,
+  `
+  -- Đơn xin nghỉ dạy của giảng viên. App không có tài khoản Khoa nên không có trạng thái duyệt
+  CREATE TABLE teaching_leaves (
+    id            TEXT PRIMARY KEY,
+    lecturer_id   TEXT NOT NULL REFERENCES users(id),
+    session_id    TEXT NOT NULL UNIQUE,
+    course_code   TEXT NOT NULL REFERENCES courses(code),
+    course_name   TEXT NOT NULL,
+    room          TEXT NOT NULL,
+    session_start TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    makeup_plan   TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+  );
+  CREATE INDEX teaching_leaves_lecturer ON teaching_leaves(lecturer_id);
+  `,
+  `
+  -- Thông tin in trên đơn xin nghỉ học. Đơn gửi từ bản cũ thì để trống
+  ALTER TABLE leave_requests ADD COLUMN class_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE leave_requests ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+  ALTER TABLE leave_requests ADD COLUMN place TEXT NOT NULL DEFAULT '';
+
+  -- Làm lại bảng đơn nghỉ dạy của bản 8 để có buổi dạy bù. Bảng cũ chưa có đơn nào
+  DROP TABLE teaching_leaves;
+
+  -- Đơn xin nghỉ dạy và dạy bù của giảng viên. Mỗi buổi chỉ có một đơn
+  CREATE TABLE teaching_leaves (
+    id          TEXT PRIMARY KEY,
+    lecturer_id TEXT NOT NULL REFERENCES users(id),
+    session_id  TEXT NOT NULL UNIQUE,
+    course_code TEXT NOT NULL REFERENCES courses(code),
+    course_name TEXT NOT NULL,
+    room        TEXT NOT NULL,
+    start_at    TEXT NOT NULL,
+    end_at      TEXT NOT NULL,
+    makeup_at   TEXT NOT NULL,
+    makeup_room TEXT NOT NULL,
+    reason      TEXT NOT NULL,
+    phone       TEXT NOT NULL,
+    place       TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX teaching_leaves_lecturer ON teaching_leaves(lecturer_id);
+  `,
 ];
